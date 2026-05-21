@@ -1,0 +1,11 @@
+node_modules
+packages/db/generated
+dist
+.next
+.turbo
+.env
+.env.local
+*.log
+.DS_Store
+coverage
+uploads

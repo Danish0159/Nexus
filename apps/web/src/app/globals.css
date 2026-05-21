@@ -1,0 +1,83 @@
+:root {
+  color-scheme: light dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    Segoe UI,
+    Roboto,
+    sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: #0f1115;
+  color: #e8eaed;
+}
+
+main {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+h1 {
+  font-size: 1.75rem;
+  font-weight: 600;
+  margin: 0 0 0.5rem;
+}
+
+p {
+  color: #9aa0a6;
+  margin: 0 0 1.5rem;
+}
+
+.card {
+  background: #1a1d24;
+  border: 1px solid #2d323c;
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.card h2 {
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #9aa0a6;
+  margin: 0 0 0.75rem;
+}
+
+.status-ok {
+  color: #81c995;
+}
+.status-degraded {
+  color: #fdd663;
+}
+.status-error {
+  color: #f28b82;
+}
+
+pre {
+  background: #0f1115;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  font-size: 0.8125rem;
+  margin: 0;
+}
+
+a {
+  color: #8ab4f8;
+}
+
+ul.links {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+ul.links li {
+  margin-bottom: 0.5rem;
+}

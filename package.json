@@ -1,0 +1,27 @@
+{
+  "name": "backend-learning",
+  "private": true,
+  "scripts": {
+    "predev": "pnpm db:generate && pnpm --filter @workspace/shared --filter @workspace/db build",
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "docker:up": "docker compose -f infra/docker-compose.yml up -d",
+    "docker:down": "docker compose -f infra/docker-compose.yml down",
+    "docker:logs": "docker compose -f infra/docker-compose.yml logs -f",
+    "db:generate": "pnpm --filter @workspace/db generate",
+    "db:migrate": "pnpm --filter @workspace/db migrate",
+    "db:migrate:deploy": "pnpm --filter @workspace/db migrate:deploy",
+    "db:push": "pnpm --filter @workspace/db push",
+    "db:seed": "pnpm --filter @workspace/db seed",
+    "db:studio": "pnpm --filter @workspace/db studio"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3"
+  },
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20"
+  }
+}
