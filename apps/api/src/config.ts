@@ -1,7 +1,7 @@
 import { config } from "dotenv";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { envOptional } from "@workspace/shared";
+import { env, envOptional } from "@workspace/shared";
 
 const __dirname = fileURLToPath(new URL(".", import.meta.url));
 
@@ -10,3 +10,5 @@ config({ path: resolve(__dirname, "../../../.env") });
 
 export const API_PORT = Number(envOptional("API_PORT", "4000"));
 export const REDIS_URL = envOptional("REDIS_URL", "redis://localhost:6379");
+export const JWT_ACCESS_SECRET = env("JWT_ACCESS_SECRET", "dev-only-change-me");
+export const REFRESH_COOKIE = "refresh_token";

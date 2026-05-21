@@ -1,7 +1,9 @@
 import "./config.js";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import express from "express";
 import { healthCheckResponseSchema } from "@workspace/shared";
+import { authRouter } from "./auth/routes.js";
 import { API_PORT } from "./config.js";
 import { runHealthChecks } from "./health.js";
 
@@ -14,6 +16,7 @@ app.use(
   }),
 );
 app.use(express.json());
+app.use(cookieParser());
 
 app.get("/", (_req, res) => {
   res.json({
@@ -21,6 +24,8 @@ app.get("/", (_req, res) => {
     health: "/api/v1/health",
   });
 });
+
+app.use("/api/v1/auth", authRouter);
 
 app.get("/api/v1/health", async (_req, res) => {
   const payload = await runHealthChecks();

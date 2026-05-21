@@ -282,7 +282,7 @@ No users, tickets, auth, Prisma models, BullMQ, or WebSockets—only **plumbing*
 
 ---
 
-## Phase 2 — Schema + migrations + seed ✅ (current)
+## Phase 2 — Schema + migrations + seed ✅
 
 **Goal:** Real tables in Postgres + demo data (four RBAC users) so Phase 3 can add auth and APIs.
 
@@ -317,11 +317,99 @@ pnpm db:studio                       # 5 — verify in browser (optional)
 
 ---
 
+## Phase 3 — Auth API + login/register pages ✅ (current)
+
+**Goal:** Prove identity end-to-end — password login, short-lived access JWT, refresh token in an httpOnly cookie (hashed in Postgres).
+
+**In the repo:**
+
+| Piece | Path | What it does |
+|-------|------|----------------|
+| Auth routes | `apps/api/src/auth/routes.ts` | `POST register`, `login`, `refresh`, `logout`; `GET me` |
+| Tokens | `apps/api/src/auth/tokens.ts` | Sign/verify access JWT; generate + hash refresh tokens |
+| Middleware | `apps/api/src/auth/middleware.ts` | `Bearer` access token on protected routes |
+| Shared schemas | `packages/shared/src/auth.ts` | Zod bodies/responses shared with web |
+| Web UI | `apps/web/src/app/login`, `register`, `dashboard` | Forms + TanStack Query mutations/queries |
+| Web client | `apps/web/src/lib/api-client.ts` | `fetch` to Express — **not** Next.js `app/api` routes |
+| TanStack Query | `apps/web/src/lib/auth-queries.ts`, `app/providers.tsx` | Caching, loading/error state, cache seed after login |
+
+**Env:** add `JWT_ACCESS_SECRET` to `.env` (see `.env.example`).
+
+### Auth flow (what to understand)
+
+1. **Login/register** → API returns `accessToken` in JSON + sets `refresh_token` **httpOnly** cookie.
+2. **Browser** stores access token in `sessionStorage` (learning shortcut; production might use memory-only).
+3. **`GET /api/v1/auth/me`** sends `Authorization: Bearer <accessToken>`.
+4. **Access expires (~15m)** → `POST /api/v1/auth/refresh` uses cookie, rotates refresh row in DB, returns new access token.
+5. **Logout** → deletes refresh row + clears cookie.
+
+### Run and test (in order)
+
+Prerequisites: Phase 2 done (`pnpm db:migrate`, `pnpm db:seed`).
+
+```bash
+# Add JWT secret once (or copy fresh .env.example → .env)
+# JWT_ACCESS_SECRET=dev-only-change-me
+
+pnpm install
+pnpm docker:up
+pnpm dev
+```
+
+| Check | How | Success |
+|-------|-----|---------|
+| **UI login** | http://localhost:3000/login → `member@acme.test` / `password123` | Redirects to `/dashboard`, shows email + Acme org + `MEMBER` role |
+| **UI register** | http://localhost:3000/register → new email + org name | Dashboard lists your new org as `OWNER` |
+| **API login (curl)** | See below | JSON with `accessToken` + `Set-Cookie: refresh_token` |
+| **API me** | `curl` with Bearer token | Returns user + memberships |
+| **Refresh** | `curl` with cookie jar | New `accessToken` without re-entering password |
+| **Logout** | Dashboard “Log out” or `POST /logout` | `/dashboard` sends you back to login |
+| **Wrong password** | Login with bad password | `401` + error message in UI |
+| **RBAC preview** | Log in as `viewer@acme.test` vs `owner@acme.test` | Same dashboard shape, different `role` in memberships (RBAC on routes comes in phase 4) |
+
+**curl examples** (PowerShell on Windows — use **`curl.exe`**; bare `curl` is an alias for `Invoke-WebRequest` and will fail. Saves cookies to `cookies.txt` in the repo root.)
+
+```powershell
+# Login (seed user) — write JSON to a file (PowerShell mangles inline -d quotes)
+@'
+{"email":"member@acme.test","password":"password123"}
+'@ | Set-Content -NoNewline -Encoding utf8 login-body.json
+curl.exe -s -c cookies.txt -X POST http://localhost:4000/api/v1/auth/login `
+  -H "Content-Type: application/json" `
+  -d "@login-body.json"
+
+# Me (paste accessToken from login response)
+curl.exe -s http://localhost:4000/api/v1/auth/me `
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+
+# Refresh (uses cookie file)
+curl.exe -s -b cookies.txt -c cookies.txt -X POST http://localhost:4000/api/v1/auth/refresh
+
+# Logout
+curl.exe -s -b cookies.txt -X POST http://localhost:4000/api/v1/auth/logout
+```
+
+Git Bash / WSL: use `curl` (not `.exe`) and `\` line continuations; inline `-d '{"email":...}'` works there.
+
+**Common failures**
+
+- **`Missing required environment variable: JWT_ACCESS_SECRET`** — add it to root `.env`.
+- **`curl: Parameter '-c' is ambiguous`** (PowerShell) — use `curl.exe`, not `curl`.
+- **Login works in curl but not in browser** — API CORS must allow `WEB_URL` with `credentials: true` (already set); `NEXT_PUBLIC_API_URL` must be `http://localhost:4000`.
+- **Dashboard kicks you to login immediately** — cookie path is `/api/v1/auth`; refresh must hit that path (web client does). Clear site cookies and log in again.
+- **409 on register** — email already exists (seed or prior signup).
+
+### What you are *not* building yet
+
+RBAC on mutating routes, rate limits, org/project CRUD UI — phase 4+.
+
+---
+
 ## Suggested build order
 
 1. Monorepo + Docker Compose + health checks ✅  
 2. Schema + seed (four roles per org) ✅  
-3. Auth API + login/register pages  
+3. Auth API + login/register pages ✅  
 4. Org/project CRUD + RBAC in UI  
 5. Tickets + comments + transactions + indexes  
 6. Cursor pagination + N+1 lesson  

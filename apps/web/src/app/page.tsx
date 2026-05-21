@@ -30,8 +30,8 @@ export default async function HomePage() {
     <main>
       <h1>Team Workspace</h1>
       <p>
-        Phase 1 scaffold — monorepo, Docker infra, and health checks. Auth and tickets come in
-        later steps.
+        Phases 1–2 done (infra + DB). Phase 3 adds auth — try{" "}
+        <a href="/login">/login</a> with seed users.
       </p>
 
       <div className="card">
@@ -70,6 +70,22 @@ export default async function HomePage() {
             <pre>{JSON.stringify(apiHealth, null, 2)}</pre>
           </>
         )}
+      </div>
+
+      <div className="card">
+        <h2>Auth (phase 3)</h2>
+        <ul className="links">
+          <li>
+            <a href="/login">/login</a> — seed: <code>member@acme.test</code> /{" "}
+            <code>password123</code>
+          </li>
+          <li>
+            <a href="/register">/register</a> — new user + org
+          </li>
+          <li>
+            <a href="/dashboard">/dashboard</a> — shows <code>GET /api/v1/auth/me</code> after login
+          </li>
+        </ul>
       </div>
 
       <div className="card">

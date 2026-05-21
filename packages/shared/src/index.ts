@@ -12,3 +12,16 @@ export {
   type OrgRole,
   type TicketStatus,
 } from "./domain.js";
+export {
+  registerBodySchema,
+  loginBodySchema,
+  authUserSchema,
+  orgMembershipSchema,
+  authResponseSchema,
+  meResponseSchema,
+  apiErrorSchema,
+  type RegisterBody,
+  type LoginBody,
+  type AuthResponse,
+  type MeResponse,
+} from "./auth.js";
