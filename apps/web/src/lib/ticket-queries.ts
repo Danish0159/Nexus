@@ -7,6 +7,7 @@ import {
   apiListProjectTickets,
   apiUpdateTicket,
 } from "./api-client";
+import { orgKeys } from "./org-queries";
 
 export const ticketKeys = {
   all: ["tickets"] as const,
@@ -35,6 +36,7 @@ export function useCreateTicketMutation(projectId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ticketKeys.projectList(projectId) });
       queryClient.invalidateQueries({ queryKey: ["projects", projectId] });
+      queryClient.invalidateQueries({ queryKey: orgKeys.all });
     },
   });
 }

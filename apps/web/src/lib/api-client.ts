@@ -10,6 +10,7 @@ import type {
   OrgDetail,
   OrgMembersResponse,
   OrgProjectsResponse,
+  OrgSummary,
   OrgRole,
   Project,
   OrgMember,
@@ -166,6 +167,10 @@ async function apiAuthFetch<T>(
 
 export function apiGetOrg(orgId: string): Promise<OrgDetail> {
   return apiAuthFetch(`/api/v1/orgs/${orgId}`);
+}
+
+export function apiGetOrgSummary(orgId: string): Promise<OrgSummary> {
+  return apiAuthFetch(`/api/v1/orgs/${orgId}/summary`);
 }
 
 export function apiUpdateOrg(orgId: string, name: string): Promise<OrgDetail> {

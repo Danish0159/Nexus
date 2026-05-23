@@ -5,6 +5,7 @@ import {
   orgDetailSchema,
   orgMembersResponseSchema,
   orgProjectsResponseSchema,
+  orgSummarySchema,
   projectSchema,
   updateMemberRoleBodySchema,
   updateOrgBodySchema,
@@ -12,6 +13,11 @@ import {
 import { Router } from "express";
 import type { AuthedRequest } from "../auth/middleware.js";
 import { requireAuth } from "../auth/middleware.js";
+import {
+  invalidateOrgSummary,
+  readOrgSummaryCache,
+  writeOrgSummaryCache,
+} from "../lib/org-summary-cache.js";
 import { paramString } from "../lib/params.js";
 import { getOrgMembership, type OrgMembership } from "../rbac/membership.js";
 
@@ -43,6 +49,56 @@ async function requireMember(
   if (!membership) return { error: "Not a member of this organization", status: 403 };
   return { membership };
 }
+
+orgsRouter.get("/:orgId/summary", async (req: AuthedRequest, res) => {
+  const orgId = paramString(req.params.orgId);
+  if (!orgId) {
+    res.status(400).json({ error: "Missing orgId" });
+    return;
+  }
+  const member = await requireMember(req, orgId);
+  if ("error" in member) {
+    res.status(member.status).json({ error: member.error });
+    return;
+  }
+  if (!can(member.membership.role, "org:read")) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
+  type SummaryPayload = {
+    role: typeof member.membership.role;
+    projectCount: number;
+    ticketCount: number;
+    memberCount: number;
+    cached: boolean;
+    computedAt: string;
+  };
+
+  const cached = await readOrgSummaryCache<SummaryPayload>(orgId);
+  if (cached) {
+    res.json(orgSummarySchema.parse({ ...cached, cached: true }));
+    return;
+  }
+
+  const [projectCount, ticketCount, memberCount] = await Promise.all([
+    prisma.project.count({ where: { orgId } }),
+    prisma.ticket.count({ where: { project: { orgId } } }),
+    prisma.orgMember.count({ where: { orgId } }),
+  ]);
+
+  const payload: SummaryPayload = {
+    role: member.membership.role,
+    projectCount,
+    ticketCount,
+    memberCount,
+    cached: false,
+    computedAt: new Date().toISOString(),
+  };
+
+  await writeOrgSummaryCache(orgId, { ...payload, cached: true });
+  res.json(orgSummarySchema.parse(payload));
+});
 
 orgsRouter.get("/:orgId", async (req: AuthedRequest, res) => {
   const orgId = paramString(req.params.orgId);
@@ -100,6 +156,8 @@ orgsRouter.patch("/:orgId", async (req: AuthedRequest, res) => {
     data: { name: parsed.data.name },
     select: { id: true, name: true, slug: true },
   });
+
+  await invalidateOrgSummary(orgId);
 
   res.json(
     orgDetailSchema.parse({
@@ -270,6 +328,8 @@ orgsRouter.post("/:orgId/projects", async (req: AuthedRequest, res) => {
       description: parsed.data.description ?? null,
     },
   });
+
+  await invalidateOrgSummary(orgId);
 
   res.status(201).json({ project: toProjectDto(project), role: member.membership.role });
 });

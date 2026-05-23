@@ -12,6 +12,7 @@ import { Router } from "express";
 import type { AuthedRequest } from "../auth/middleware.js";
 import { requireAuth } from "../auth/middleware.js";
 import { decodeCursor, encodeCursor, parseLimit } from "../lib/cursor.js";
+import { invalidateOrgSummary } from "../lib/org-summary-cache.js";
 import { paramString } from "../lib/params.js";
 import { getOrgMembership, type OrgMembership } from "../rbac/membership.js";
 
@@ -149,6 +150,7 @@ projectsRouter.delete("/:projectId", async (req: AuthedRequest, res) => {
   }
 
   await prisma.project.delete({ where: { id: access.project.id } });
+  await invalidateOrgSummary(access.project.orgId);
   res.status(204).send();
 });
 
@@ -338,6 +340,8 @@ projectsRouter.post("/:projectId/tickets", async (req: AuthedRequest, res) => {
 
     return created;
   });
+
+  await invalidateOrgSummary(access.project.orgId);
 
   res.status(201).json({
     role: access.membership.role,

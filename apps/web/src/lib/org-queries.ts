@@ -6,6 +6,7 @@ import {
   apiGetOrg,
   apiGetOrgMembers,
   apiGetOrgProjects,
+  apiGetOrgSummary,
   apiGetProject,
   apiUpdateMemberRole,
   apiUpdateOrg,
@@ -15,6 +16,7 @@ import {
 export const orgKeys = {
   all: ["orgs"] as const,
   detail: (orgId: string) => [...orgKeys.all, orgId] as const,
+  summary: (orgId: string) => [...orgKeys.all, orgId, "summary"] as const,
   members: (orgId: string) => [...orgKeys.all, orgId, "members"] as const,
   projects: (orgId: string) => [...orgKeys.all, orgId, "projects"] as const,
 };
@@ -28,6 +30,13 @@ export function useOrgQuery(orgId: string) {
   return useQuery({
     queryKey: orgKeys.detail(orgId),
     queryFn: () => apiGetOrg(orgId),
+  });
+}
+
+export function useOrgSummaryQuery(orgId: string) {
+  return useQuery({
+    queryKey: orgKeys.summary(orgId),
+    queryFn: () => apiGetOrgSummary(orgId),
   });
 }
 
@@ -58,6 +67,7 @@ export function useUpdateOrgMutation(orgId: string) {
     mutationFn: (name: string) => apiUpdateOrg(orgId, name),
     onSuccess: (data) => {
       queryClient.setQueryData(orgKeys.detail(orgId), data);
+      queryClient.invalidateQueries({ queryKey: orgKeys.summary(orgId) });
     },
   });
 }
@@ -80,6 +90,7 @@ export function useCreateProjectMutation(orgId: string) {
       apiCreateProject(orgId, body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: orgKeys.projects(orgId) });
+      queryClient.invalidateQueries({ queryKey: orgKeys.summary(orgId) });
     },
   });
 }
@@ -102,6 +113,7 @@ export function useDeleteProjectMutation(projectId: string, orgId: string) {
     mutationFn: () => apiDeleteProject(projectId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: orgKeys.projects(orgId) });
+      queryClient.invalidateQueries({ queryKey: orgKeys.summary(orgId) });
     },
   });
 }

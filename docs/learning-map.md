@@ -475,7 +475,7 @@ Tickets, comments, transactions, pagination, Redis, uploads — phase 5+.
 
 ---
 
-## Phase 5 — Tickets, comments, transactions, cursor pagination, N+1 ✅ (current)
+## Phase 5 — Tickets, comments, transactions, cursor pagination, N+1 ✅
 
 **Goal:** Practice **data-layer patterns** that show up in almost every real API—not “build a ticket app for its own sake.”
 
@@ -614,9 +614,97 @@ pnpm dev
 - **Version unchanged** — create failed silently; check API error in UI or network tab.
 - **Invalid cursor** — don't hand-edit cursor strings; use `nextCursor` from the API.
 
-### What you are *not* building yet
+### What you are *not* building yet (after phase 5)
 
 Redis cache/rate limits, BullMQ worker jobs, file uploads, WebSockets — phase 6+.
+
+---
+
+## Phase 6 — Redis rate limit + cache ✅
+
+**Goal:** Use the Redis you already run for Compose—**rate limit** abusive login attempts and **cache-aside** a small org dashboard summary. Same Redis instance, different key prefixes (`rl:` vs `cache:`).
+
+**In the repo:**
+
+| Piece | Path | What it does |
+|-------|------|----------------|
+| Login rate limit | `apps/api/src/lib/rate-limit.ts` | Fixed window: **5 requests / 60s / IP** on `POST /auth/login` → `429` + `Retry-After` |
+| Cache helpers | `apps/api/src/lib/org-summary-cache.ts` | `GET` cache-aside, `DEL` on writes, **30s TTL** |
+| Summary API | `apps/api/src/orgs/routes.ts` | `GET /orgs/:orgId/summary` — project/ticket/member counts |
+| Invalidation | org rename, project create/delete, ticket create | Deletes `cache:org:{orgId}:summary` |
+| Shared schema | `packages/shared/src/orgs.ts` | `orgSummarySchema` + `cached` flag |
+| Org UI | `apps/web/src/app/orgs/[orgId]/page.tsx` | “Dashboard summary” card shows counts + cache hit/miss hint |
+
+### What you are proving
+
+| You do this | You are proving |
+|-------------|-----------------|
+| Spam login (6+ tries in 1 min) | Redis-backed limiter returns **429** with **Retry-After** |
+| Open org page twice within 30s | Second `GET .../summary` has `"cached": true` |
+| Create ticket or project | Summary `ticketCount` / `projectCount` updates (cache invalidated) |
+| `redis-cli KEYS 'cache:*'` | Key appears after first summary read, gone after invalidation |
+
+### Run and test (in order)
+
+Prerequisites: phases 1–5 done, Redis healthy (`pnpm docker:up`).
+
+```bash
+pnpm dev
+```
+
+| Check | How | Success |
+|-------|-----|---------|
+| **Redis up** | http://localhost:4000/api/v1/health | `"redis":"ok"` |
+| **Summary (miss)** | Login → Acme org page | Summary shows counts + “fresh from database” |
+| **Summary (hit)** | Refresh org page within 30s | “served from Redis cache” |
+| **Invalidate** | Platform project → create ticket → back to org page | Ticket count +1; first load fresh again |
+| **429 login** | Wrong password 6× in a row (or curl loop below) | `Too many requests`, `Retry-After` header |
+
+**curl — rate limit (PowerShell):**
+
+```powershell
+@'
+{"email":"member@acme.test","password":"wrong"}
+'@ | Set-Content -NoNewline -Encoding utf8 bad-login.json
+1..6 | ForEach-Object {
+  curl.exe -s -w "`nHTTP %{http_code}`n" -X POST http://localhost:4000/api/v1/auth/login `
+    -H "Content-Type: application/json" -d "@bad-login.json"
+}
+```
+
+Expect attempts 1–5 → `401`; attempt 6 → `429`.
+
+**curl — cache (get org id from dashboard or Studio `organizations` where slug = `acme-learning`):**
+
+```powershell
+# After login, copy TOKEN and ORG_ID
+curl.exe -s http://localhost:4000/api/v1/orgs/ORG_ID/summary -H "Authorization: Bearer TOKEN"
+# Run twice quickly — second response has "cached":true
+```
+
+**redis-cli (optional):**
+
+```bash
+docker exec -it team-workspace-redis redis-cli KEYS 'cache:*'
+docker exec -it team-workspace-redis redis-cli KEYS 'rl:*'
+```
+
+### Key prefixes (same Redis, different jobs)
+
+| Prefix | Example | Purpose |
+|--------|---------|---------|
+| `rl:auth:login:` | `rl:auth:login:127.0.0.1` | Rate limit counter + TTL |
+| `cache:org:` | `cache:org:{orgId}:summary` | JSON summary, 30s EX |
+
+**Common failures**
+
+- **Rate limit never triggers** — waits reset after 60s; use curl loop, not one slow UI click.
+- **Always `cached: false`** — Redis down (health degraded); limiter fails open, cache skips write.
+- **Counts stale > 30s** — TTL expired naturally; invalidate only runs on listed writes.
+
+### What you are *not* building yet (after phase 6)
+
+BullMQ jobs, file uploads, WebSockets, k6 — phase 7+.
 
 ---
 
@@ -627,7 +715,7 @@ Redis cache/rate limits, BullMQ worker jobs, file uploads, WebSockets — phase 
 3. Auth API + login/register pages ✅  
 4. Org/project CRUD + RBAC in UI ✅  
 5. Tickets + comments + transactions + indexes + cursor pagination + N+1 ✅  
-6. Redis rate limit + cache  
+6. Redis rate limit + cache ✅  
 7. BullMQ + cron in worker  
 8. File uploads  
 9. WebSockets + OpenAPI + k6 + scaling notes  

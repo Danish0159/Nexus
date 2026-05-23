@@ -58,7 +58,17 @@ export const orgProjectsResponseSchema = z.object({
   role: orgRoleSchema,
 });
 
+export const orgSummarySchema = z.object({
+  role: orgRoleSchema,
+  projectCount: z.number().int().nonnegative(),
+  ticketCount: z.number().int().nonnegative(),
+  memberCount: z.number().int().nonnegative(),
+  cached: z.boolean(),
+  computedAt: z.string(),
+});
+
 export type OrgDetail = z.infer<typeof orgDetailSchema>;
+export type OrgSummary = z.infer<typeof orgSummarySchema>;
 export type OrgMember = z.infer<typeof orgMemberSchema>;
 export type OrgMembersResponse = z.infer<typeof orgMembersResponseSchema>;
 export type OrgProjectsResponse = z.infer<typeof orgProjectsResponseSchema>;

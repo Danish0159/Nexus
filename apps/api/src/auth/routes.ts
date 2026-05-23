@@ -10,6 +10,7 @@ import { Router, type Response } from "express";
 import { REFRESH_COOKIE } from "../config.js";
 import type { AuthedRequest } from "./middleware.js";
 import { requireAuth } from "./middleware.js";
+import { loginRateLimit } from "../lib/rate-limit.js";
 import { hashRefreshToken, newRefreshToken, signAccessToken } from "./tokens.js";
 
 export const authRouter: Router = Router();
@@ -121,7 +122,7 @@ authRouter.post("/register", async (req, res) => {
   res.status(201).json(body);
 });
 
-authRouter.post("/login", async (req, res) => {
+authRouter.post("/login", loginRateLimit, async (req, res) => {
   const parsed = loginBodySchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid email or password" });

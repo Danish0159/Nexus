@@ -9,6 +9,7 @@ import {
   useCreateProjectMutation,
   useOrgProjectsQuery,
   useOrgQuery,
+  useOrgSummaryQuery,
   useUpdateOrgMutation,
 } from "../../../lib/org-queries";
 
@@ -17,6 +18,7 @@ export default function OrgPage() {
   const router = useRouter();
   const me = useMeQuery();
   const org = useOrgQuery(orgId);
+  const summary = useOrgSummaryQuery(orgId);
   const projects = useOrgProjectsQuery(orgId);
   const updateOrg = useUpdateOrgMutation(orgId);
   const createProject = useCreateProjectMutation(orgId);
@@ -66,6 +68,28 @@ export default function OrgPage() {
       <p>
         Your role: <code>{role}</code> · slug <code>{org.data.org.slug}</code>
       </p>
+
+      <div className="card">
+        <h2>Dashboard summary</h2>
+        {summary.isPending ? (
+          <p>Loading summary…</p>
+        ) : summary.isError ? (
+          <p className="status-error">Could not load summary</p>
+        ) : summary.data ? (
+          <p>
+            {summary.data.projectCount} projects · {summary.data.ticketCount} tickets ·{" "}
+            {summary.data.memberCount} members
+            {summary.data.cached ? (
+              <>
+                {" "}
+                · <span className="hint">served from Redis cache (30s TTL)</span>
+              </>
+            ) : (
+              <> · fresh from database</>
+            )}
+          </p>
+        ) : null}
+      </div>
 
       {canEditOrg ? (
         <div className="card">
