@@ -2,7 +2,16 @@
  * Browser HTTP client for the Express API (port 4000).
  * Not Next.js Route Handlers — no duplicate backend; just fetch wrappers.
  */
-import type { AuthResponse, MeResponse } from "@workspace/shared";
+import type {
+  AuthResponse,
+  MeResponse,
+  OrgDetail,
+  OrgMembersResponse,
+  OrgProjectsResponse,
+  OrgRole,
+  Project,
+  OrgMember,
+} from "@workspace/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const TOKEN_KEY = "access_token";
@@ -109,4 +118,102 @@ export async function fetchMe(): Promise<MeResponse> {
 
 export function authResponseToMe(data: AuthResponse): MeResponse {
   return { user: data.user, memberships: data.memberships };
+}
+
+async function apiAuthFetch<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  if (!getAccessToken()) {
+    const refreshed = await apiRefresh();
+    saveAuthSession(refreshed);
+  }
+
+  const headers = new Headers(init.headers);
+  const token = getAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  let res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+
+  if (res.status === 401) {
+    const refreshed = await apiRefresh();
+    saveAuthSession(refreshed);
+    headers.set("Authorization", `Bearer ${getAccessToken()!}`);
+    res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers,
+      credentials: "include",
+    });
+  }
+
+  if (!res.ok) throw new Error(await parseError(res));
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+export function apiGetOrg(orgId: string): Promise<OrgDetail> {
+  return apiAuthFetch(`/api/v1/orgs/${orgId}`);
+}
+
+export function apiUpdateOrg(orgId: string, name: string): Promise<OrgDetail> {
+  return apiAuthFetch(`/api/v1/orgs/${orgId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function apiGetOrgMembers(orgId: string): Promise<OrgMembersResponse> {
+  return apiAuthFetch(`/api/v1/orgs/${orgId}/members`);
+}
+
+export function apiUpdateMemberRole(
+  orgId: string,
+  memberId: string,
+  role: OrgRole,
+): Promise<{ member: OrgMember }> {
+  return apiAuthFetch(`/api/v1/orgs/${orgId}/members/${memberId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ role }),
+  });
+}
+
+export function apiGetOrgProjects(orgId: string): Promise<OrgProjectsResponse> {
+  return apiAuthFetch(`/api/v1/orgs/${orgId}/projects`);
+}
+
+export function apiCreateProject(
+  orgId: string,
+  body: { name: string; description?: string },
+): Promise<{ project: Project; role: OrgRole }> {
+  return apiAuthFetch(`/api/v1/orgs/${orgId}/projects`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function apiGetProject(
+  projectId: string,
+): Promise<{ project: Project; role: OrgRole }> {
+  return apiAuthFetch(`/api/v1/projects/${projectId}`);
+}
+
+export function apiUpdateProject(
+  projectId: string,
+  body: { name?: string; description?: string | null },
+): Promise<{ project: Project; role: OrgRole }> {
+  return apiAuthFetch(`/api/v1/projects/${projectId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export function apiDeleteProject(projectId: string): Promise<void> {
+  return apiAuthFetch(`/api/v1/projects/${projectId}`, { method: "DELETE" });
 }

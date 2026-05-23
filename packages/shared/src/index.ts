@@ -25,3 +25,38 @@ export {
   type AuthResponse,
   type MeResponse,
 } from "./auth.js";
+export { orgActions, can, type OrgAction } from "./rbac.js";
+export {
+  orgSchema,
+  updateOrgBodySchema,
+  orgMemberSchema,
+  updateMemberRoleBodySchema,
+  projectSchema,
+  createProjectBodySchema,
+  updateProjectBodySchema,
+  orgDetailSchema,
+  orgMembersResponseSchema,
+  orgProjectsResponseSchema,
+  type OrgDetail,
+  type OrgMember,
+  type OrgMembersResponse,
+  type OrgProjectsResponse,
+  type Project,
+} from "./orgs.js";
+export {
+  ticketSchema,
+  ticketListItemSchema,
+  createTicketBodySchema,
+  updateTicketBodySchema,
+  commentSchema,
+  createCommentBodySchema,
+  ticketListResponseSchema,
+  ticketDetailResponseSchema,
+  commentsResponseSchema,
+  type Ticket,
+  type TicketListItem,
+  type Comment,
+  type TicketListResponse,
+  type TicketDetailResponse,
+  type CommentsResponse,
+} from "./tickets.js";

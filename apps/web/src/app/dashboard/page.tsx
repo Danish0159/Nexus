@@ -43,8 +43,10 @@ export default function DashboardPage() {
           <ul className="links">
             {data.memberships.map((m) => (
               <li key={m.orgId}>
-                <strong>{m.orgName}</strong> ({m.orgSlug}) — role{" "}
-                <code>{m.role}</code>
+                <Link href={`/orgs/${m.orgId}`}>
+                  <strong>{m.orgName}</strong>
+                </Link>{" "}
+                ({m.orgSlug}) — role <code>{m.role}</code>
               </li>
             ))}
           </ul>

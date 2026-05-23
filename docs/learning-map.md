@@ -317,7 +317,7 @@ pnpm db:studio                       # 5 — verify in browser (optional)
 
 ---
 
-## Phase 3 — Auth API + login/register pages ✅ (current)
+## Phase 3 — Auth API + login/register pages ✅
 
 **Goal:** Prove identity end-to-end — password login, short-lived access JWT, refresh token in an httpOnly cookie (hashed in Postgres).
 
@@ -399,9 +399,79 @@ Git Bash / WSL: use `curl` (not `.exe`) and `\` line continuations; inline `-d '
 - **Dashboard kicks you to login immediately** — cookie path is `/api/v1/auth`; refresh must hit that path (web client does). Clear site cookies and log in again.
 - **409 on register** — email already exists (seed or prior signup).
 
+### What you are *not* building yet (after phase 3)
+
+RBAC on mutating routes, org/project CRUD UI — done in phase 4. Tickets, rate limits, cache — later phases.
+
+---
+
+## Phase 4 — Org/project CRUD + RBAC in UI ✅ (current)
+
+**Goal:** Mutating API routes enforce roles; the UI hides actions you cannot perform. Same `can(role, action)` helper on server and client.
+
+**In the repo:**
+
+| Piece | Path | What it does |
+|-------|------|----------------|
+| RBAC policy | `packages/shared/src/rbac.ts` | `can(role, action)` — VIEWER read-only, MEMBER creates/edits projects, ADMIN + org rename + member roles + delete projects, OWNER all |
+| Org/project schemas | `packages/shared/src/orgs.ts` | Zod request/response shapes |
+| Org API | `apps/api/src/orgs/routes.ts` | Org detail, rename, members list, role change, project list/create |
+| Project API | `apps/api/src/projects/routes.ts` | Project get, update, delete |
+| Membership lookup | `apps/api/src/rbac/membership.ts` | Loads your role for an org before each check |
+| Web org page | `apps/web/src/app/orgs/[orgId]/page.tsx` | Rename org, list/create projects |
+| Web members | `apps/web/src/app/orgs/[orgId]/members/page.tsx` | Table + role dropdown (admin/owner only) |
+| Web project | `apps/web/src/app/projects/[projectId]/page.tsx` | Edit/delete project by role |
+| API client | `apps/web/src/lib/api-client.ts`, `org-queries.ts` | Authenticated fetch + TanStack Query |
+
+### Role cheat sheet (Acme seed org)
+
+| Role | Org rename | Change member roles | Create/edit project | Delete project |
+|------|------------|---------------------|---------------------|----------------|
+| VIEWER | no | no (read table) | no | no |
+| MEMBER | no | no | yes | no |
+| ADMIN | yes | yes (not owner row) | yes | yes |
+| OWNER | yes | yes (not your own row) | yes | yes |
+
+### Run and test (in order)
+
+Prerequisites: phases 1–3 done (`pnpm db:seed`, `JWT_ACCESS_SECRET` in `.env`).
+
+```bash
+pnpm docker:up
+pnpm dev
+```
+
+| Check | How | Success |
+|-------|-----|---------|
+| **Enter org** | Login → dashboard → click **Acme Learning** | Org page shows slug `acme-learning`, your role, seed project **Platform** |
+| **Viewer locked** | Login `viewer@acme.test` / `password123` | No “Rename org”, no “Create project”; open Platform → read-only hint |
+| **Member creates** | Login `member@acme.test` | Create project “Mobile” → appears in list → open it → can edit, no delete |
+| **Admin deletes** | Login `admin@acme.test` | Delete a test project you created; rename org (optional) |
+| **Member roles** | Login `admin@acme.test` → **Manage members & roles** | Change `member@acme.test` to VIEWER; log in as member → create project fails (403) |
+| **Owner rules** | Login `owner@acme.test` → members page | Cannot change your own role; can change others including OWNER (careful in dev) |
+| **API enforcement** | curl with Bearer token as viewer, `POST .../orgs/{id}/projects` | `403` even if UI hid the button |
+
+**Quick UI path:** `/dashboard` → org link → `/orgs/{orgId}` → members link → `/orgs/{orgId}/members` → project link → `/projects/{projectId}`.
+
+**curl (get org id from dashboard JSON or Studio):** after login, use `accessToken` from response.
+
+```powershell
+@'
+{"email":"admin@acme.test","password":"password123"}
+'@ | Set-Content -NoNewline -Encoding utf8 login-body.json; curl.exe -s -c cookies.txt -X POST http://localhost:4000/api/v1/auth/login -H "Content-Type: application/json" -d "@login-body.json"
+# Copy accessToken, then (replace ORG_ID and TOKEN):
+curl.exe -s http://localhost:4000/api/v1/orgs/ORG_ID/projects -H "Authorization: Bearer TOKEN"
+```
+
+**Common failures**
+
+- **403 on everything** — wrong org id or not a member of that org.
+- **Dropdown does nothing** — viewer/member role; or changing your own row (blocked).
+- **Project gone after delete** — expected; list is on org page.
+
 ### What you are *not* building yet
 
-RBAC on mutating routes, rate limits, org/project CRUD UI — phase 4+.
+Tickets, comments, transactions, pagination, Redis, uploads — phase 5+.
 
 ---
 
@@ -410,7 +480,7 @@ RBAC on mutating routes, rate limits, org/project CRUD UI — phase 4+.
 1. Monorepo + Docker Compose + health checks ✅  
 2. Schema + seed (four roles per org) ✅  
 3. Auth API + login/register pages ✅  
-4. Org/project CRUD + RBAC in UI  
+4. Org/project CRUD + RBAC in UI ✅  
 5. Tickets + comments + transactions + indexes  
 6. Cursor pagination + N+1 lesson  
 7. Redis rate limit + cache  
