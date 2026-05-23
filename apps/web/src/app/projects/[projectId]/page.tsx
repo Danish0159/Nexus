@@ -5,6 +5,10 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMeQuery } from "../../../lib/auth-queries";
+import {
+  useCreateTicketMutation,
+  useProjectTicketsQuery,
+} from "../../../lib/ticket-queries";
 import { useDeleteProjectMutation, useProjectQuery, useUpdateProjectMutation } from "../../../lib/org-queries";
 
 export default function ProjectPage() {
@@ -12,13 +16,17 @@ export default function ProjectPage() {
   const router = useRouter();
   const me = useMeQuery();
   const project = useProjectQuery(projectId);
+  const tickets = useProjectTicketsQuery(projectId, 2);
 
   const orgId = project.data?.project.orgId ?? "";
   const updateProject = useUpdateProjectMutation(projectId, orgId);
   const deleteProject = useDeleteProjectMutation(projectId, orgId);
+  const createTicket = useCreateTicketMutation(projectId);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [ticketTitle, setTicketTitle] = useState("");
+  const [ticketBody, setTicketBody] = useState("");
 
   useEffect(() => {
     if (me.isError) router.replace("/login");
@@ -55,6 +63,9 @@ export default function ProjectPage() {
   const role = project.data.role;
   const canEdit = can(role, "project:update");
   const canDelete = can(role, "project:delete");
+  const canCreateTicket = can(role, "ticket:create");
+  const allTickets = tickets.data?.pages.flatMap((p) => p.tickets) ?? [];
+  const listRole = tickets.data?.pages[0]?.role ?? role;
 
   return (
     <main>
@@ -109,6 +120,105 @@ export default function ProjectPage() {
         <p className="hint">Viewers can open this page but cannot edit (API enforces 403).</p>
       )}
 
+      <div className="card">
+        <h2>Tickets</h2>
+        {tickets.isPending ? (
+          <p>Loading tickets…</p>
+        ) : tickets.isError ? (
+          <p className="status-error">
+            {tickets.error instanceof Error ? tickets.error.message : "Failed to load tickets"}
+          </p>
+        ) : (
+          <>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Title</th>
+                  <th>Status</th>
+                  <th>Assignee</th>
+                </tr>
+              </thead>
+              <tbody>
+                {allTickets.map((t) => (
+                  <tr key={t.id}>
+                    <td>
+                      <Link href={`/tickets/${t.id}`}>{t.title}</Link>
+                    </td>
+                    <td>
+                      <code>{t.status}</code>
+                    </td>
+                    <td>{t.assigneeEmail ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {allTickets.length === 0 ? <p className="hint">No tickets yet.</p> : null}
+            {tickets.hasNextPage ? (
+              <p>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={tickets.isFetchingNextPage}
+                  onClick={() => tickets.fetchNextPage()}
+                >
+                  {tickets.isFetchingNextPage ? "Loading…" : "Load more (cursor pagination)"}
+                </button>
+              </p>
+            ) : allTickets.length > 0 ? (
+              <p className="hint">End of list — cursor pagination stops here.</p>
+            ) : null}
+          </>
+        )}
+
+        {canCreateTicket ? (
+          <form
+            className="form"
+            style={{ marginTop: "1rem" }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              createTicket.mutate(
+                { title: ticketTitle, body: ticketBody },
+                {
+                  onSuccess: () => {
+                    setTicketTitle("");
+                    setTicketBody("");
+                  },
+                },
+              );
+            }}
+          >
+            <h2>New ticket</h2>
+            <label>
+              Title
+              <input
+                value={ticketTitle}
+                onChange={(e) => setTicketTitle(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Body
+              <input value={ticketBody} onChange={(e) => setTicketBody(e.target.value)} required />
+            </label>
+            {createTicket.error ? (
+              <p className="status-error">
+                {createTicket.error instanceof Error
+                  ? createTicket.error.message
+                  : "Create failed"}
+              </p>
+            ) : null}
+            <button type="submit" disabled={createTicket.isPending}>
+              {createTicket.isPending ? "Creating…" : "Create ticket"}
+            </button>
+            <p className="hint">
+              Creates ticket + audit log + bumps project version in one DB transaction.
+            </p>
+          </form>
+        ) : (
+          <p className="hint">Viewers can read tickets but cannot create (role: {listRole}).</p>
+        )}
+      </div>
+
       {canDelete ? (
         <p>
           <button
@@ -131,8 +241,6 @@ export default function ProjectPage() {
           ) : null}
         </p>
       ) : null}
-
-      <p className="hint">Tickets and comments come in phase 5.</p>
     </main>
   );
 }

@@ -405,7 +405,7 @@ RBAC on mutating routes, org/project CRUD UI — done in phase 4. Tickets, rate 
 
 ---
 
-## Phase 4 — Org/project CRUD + RBAC in UI ✅ (current)
+## Phase 4 — Org/project CRUD + RBAC in UI ✅
 
 **Goal:** Mutating API routes enforce roles; the UI hides actions you cannot perform. Same `can(role, action)` helper on server and client.
 
@@ -469,9 +469,154 @@ curl.exe -s http://localhost:4000/api/v1/orgs/ORG_ID/projects -H "Authorization:
 - **Dropdown does nothing** — viewer/member role; or changing your own row (blocked).
 - **Project gone after delete** — expected; list is on org page.
 
-### What you are *not* building yet
+### What you are *not* building yet (after phase 4)
 
 Tickets, comments, transactions, pagination, Redis, uploads — phase 5+.
+
+---
+
+## Phase 5 — Tickets, comments, transactions, cursor pagination, N+1 ✅ (current)
+
+**Goal:** Practice **data-layer patterns** that show up in almost every real API—not “build a ticket app for its own sake.”
+
+### Why this phase exists (read this first)
+
+Phases 1–4 were **plumbing + access control**. Phase 5 is **“what happens when the database does real work.”** You already had `tickets` and `comments` tables from phase 2; this phase wires them to HTTP and teaches four ideas:
+
+| Idea | Plain English | Where in the app |
+|------|---------------|------------------|
+| **Parent/child data** | A project has many tickets; a ticket has many comments. Normal relational modeling. | Project page list, ticket page comments |
+| **Transaction** | Several DB writes must succeed **together** or not at all—no half-finished business events. | Create ticket → also audit log + bump `project.version` |
+| **Cursor pagination** | “Give me the next page” without `OFFSET` skipping/duplicating rows when data changes. | **Load more** on project page (`limit=2` on purpose) |
+| **N+1 queries** | One list query + N extra queries = slow; fix with `include`/join. | `?badN1=1` vs default on ticket list API |
+| **Index** | Tell Postgres how rows are sorted/filtered so list queries don’t scan the whole table. | `@@index([projectId, status, updatedAt])` in schema |
+
+**Tickets and comments in the UI** are just the **smallest domain** to practice those patterns. In a job interview you’d say the same things about orders/line-items, posts/comments, or messages/replies.
+
+### What you should be able to explain after this phase
+
+1. **Why not three separate API calls** for create ticket + audit + version bump? — Because another request could run in between; you’d get a ticket with no audit row, or version out of sync. One **transaction** = one atomic unit.
+2. **Why cursor instead of `?page=2` offset?** — Offset says “skip 20 rows”; if someone inserts a row while you paginate, you can **see duplicates or miss rows**. Cursor says “everything **older than** this `(updatedAt, id)`”—stable if new tickets arrive at the top.
+3. **What N+1 looks like** — “Load 10 tickets” = 1 query; then 10 more queries for assignee emails = 11 round-trips. Bad at scale. **Fix:** one query with `include: { assignee }`.
+4. **Why an index on `(project_id, status, updated_at)`** — Your list filters by project and sorts by `updated_at`. Without an index, Postgres reads every ticket in the DB (sequential scan). With it, it jumps to that project’s rows (index scan). You won’t *feel* it with 4 seed rows; `EXPLAIN` is how you learn before you have a million rows.
+
+### Testing is not busywork — each check proves one idea
+
+You don’t need to run every row in the table below. Use it as a map: **“When I do X, I’m checking that Y works.”**
+
+| You do this (UI) | You are proving |
+|------------------|----------------|
+| See ticket list on project page | Auth + RBAC + list query + index path work |
+| Click **Load more** twice | Cursor pagination returns `nextCursor` and the second page is different rows |
+| Create a ticket | POST works; **transaction** ran (see version + audit below) |
+| Project **version** went up by 1 | Third step of the transaction (`project.version` increment) committed |
+| Studio → new `audit_logs` row | Second step of the transaction (audit trail) committed |
+| Open ticket, post comment | Child table + `ticket:comment` permission (comment is a **simple** single insert—no transaction needed on purpose) |
+| Login as viewer | Same routes, API returns 403 if you bypass UI—authorization still enforced |
+| curl `badN1=1&debug=1` vs normal | You can **see** extra DB round-trips in `_debug.extraQueries` |
+
+**Minimum “I got phase 5” path:** create one ticket (watch version), load more once (cursor), post one comment, optionally one curl N+1 compare. Skip EXPLAIN until you care about performance—that’s the stretch, not the gate.
+
+**In the repo:**
+
+| Piece | Path | What it does |
+|-------|------|----------------|
+| Ticket schemas | `packages/shared/src/tickets.ts` | Zod shapes for tickets, comments, cursor list response |
+| RBAC | `packages/shared/src/rbac.ts` | `ticket:read/create/update/comment` — viewers read-only |
+| List + create | `apps/api/src/projects/routes.ts` | `GET/POST .../projects/:id/tickets` |
+| Ticket detail | `apps/api/src/tickets/routes.ts` | `GET/PATCH .../tickets/:id`, comments `GET/POST` |
+| Cursor helper | `apps/api/src/lib/cursor.ts` | Encode/decode `(updatedAt, id)` cursor |
+| Project UI | `apps/web/src/app/projects/[projectId]/page.tsx` | Ticket table, **Load more**, create form |
+| Ticket UI | `apps/web/src/app/tickets/[ticketId]/page.tsx` | Edit status/title/body, comments |
+| Web client | `apps/web/src/lib/api-client.ts`, `ticket-queries.ts` | Fetch + TanStack Query |
+
+**Index already in schema:** `tickets(project_id, status, updated_at)` — used by the list query. Run `EXPLAIN` below to see it.
+
+### Transaction (ticket create)
+
+`POST /projects/:projectId/tickets` runs one Prisma `$transaction`:
+
+1. Insert ticket  
+2. Insert `audit_logs` row (`ticket.created`)  
+3. `project.version` increment  
+
+If any step fails, all roll back. After creating a ticket, refresh the project page — **version** should go up by 1.
+
+### Cursor pagination
+
+- List ordered by `updatedAt desc, id desc` (stable under concurrent writes).
+- Response includes `nextCursor`; pass it as `?cursor=` for the next page.
+- UI uses `limit=2` so 4 seed tickets → click **Load more** twice.
+
+### N+1 lesson (optional curl)
+
+Default list uses one query with `include: { assignee }`.
+
+Bad mode: `?badN1=1` — fetches tickets, then **one query per assignee**. Add `&debug=1` to see counts in JSON:
+
+```powershell
+# Login first (see phase 3 curl), copy TOKEN and PROJECT_ID (seed: seed-project-platform)
+curl.exe -s "http://localhost:4000/api/v1/projects/seed-project-platform/tickets?limit=10&debug=1" -H "Authorization: Bearer TOKEN"
+curl.exe -s "http://localhost:4000/api/v1/projects/seed-project-platform/tickets?limit=10&badN1=1&debug=1" -H "Authorization: Bearer TOKEN"
+```
+
+Compare `_debug.extraQueries` — bad mode adds one query per ticket with an assignee.
+
+### EXPLAIN (index check)
+
+In psql or Prisma Studio SQL (Postgres must be up):
+
+```sql
+EXPLAIN ANALYZE
+SELECT * FROM tickets
+WHERE project_id = 'seed-project-platform'
+ORDER BY updated_at DESC, id DESC
+LIMIT 3;
+```
+
+Look for **Index Scan** on `tickets_project_id_status_updated_at_idx` (name may vary). Without the index you'd see **Seq Scan** on larger tables.
+
+### Role cheat sheet (tickets)
+
+| Role | View list | Create | Edit ticket | Comment |
+|------|-----------|--------|-------------|---------|
+| VIEWER | yes | no | no | no |
+| MEMBER+ | yes | yes | yes | yes |
+
+### Run and test (in order)
+
+Prerequisites: phases 1–4 done (`pnpm db:seed`, `JWT_ACCESS_SECRET` in `.env`).
+
+```bash
+pnpm docker:up
+pnpm dev
+```
+
+| Check | How | Success |
+|-------|-----|---------|
+| **Ticket list** | Login → dashboard → Acme → **Platform** project | 4 seed tickets in table |
+| **Cursor pages** | Click **Load more (cursor pagination)** | 2 tickets per page until done |
+| **Create ticket** | As `member@acme.test`, fill New ticket form | Ticket appears; project **version** increments |
+| **Transaction proof** | Prisma Studio → `audit_logs` | New row with `action = ticket.created` |
+| **Ticket detail** | Click any ticket title | `/tickets/{id}` — edit status, see body |
+| **Comments** | Open **RBAC middleware** seed ticket | Seed comment visible; post another as member |
+| **Viewer locked** | Login `viewer@acme.test` | Can open tickets, no create/edit/comment forms |
+| **N+1 compare** | curl fixed vs `badN1=1&debug=1` | `extraQueries` higher in bad mode |
+
+**Quick UI path:** `/dashboard` → org → **Platform** → ticket link → `/tickets/{id}`.
+
+**Seed ticket ids** (stable): `seed-ticket-auth`, `seed-ticket-rbac`, `seed-ticket-pagination`, `seed-ticket-closed`.
+
+**Common failures**
+
+- **Empty ticket list** — run `pnpm db:seed`; project id must be `seed-project-platform`.
+- **403 on create** — logged in as viewer, or not an org member.
+- **Version unchanged** — create failed silently; check API error in UI or network tab.
+- **Invalid cursor** — don't hand-edit cursor strings; use `nextCursor` from the API.
+
+### What you are *not* building yet
+
+Redis cache/rate limits, BullMQ worker jobs, file uploads, WebSockets — phase 6+.
 
 ---
 
@@ -481,12 +626,11 @@ Tickets, comments, transactions, pagination, Redis, uploads — phase 5+.
 2. Schema + seed (four roles per org) ✅  
 3. Auth API + login/register pages ✅  
 4. Org/project CRUD + RBAC in UI ✅  
-5. Tickets + comments + transactions + indexes  
-6. Cursor pagination + N+1 lesson  
-7. Redis rate limit + cache  
-8. BullMQ + cron in worker  
-9. File uploads  
-10. WebSockets + OpenAPI + k6 + scaling notes  
+5. Tickets + comments + transactions + indexes + cursor pagination + N+1 ✅  
+6. Redis rate limit + cache  
+7. BullMQ + cron in worker  
+8. File uploads  
+9. WebSockets + OpenAPI + k6 + scaling notes  
 
 ---
 

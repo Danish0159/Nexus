@@ -1,0 +1,243 @@
+import { TicketStatus, prisma } from "@workspace/db";
+import {
+  can,
+  commentSchema,
+  commentsResponseSchema,
+  createCommentBodySchema,
+  ticketDetailResponseSchema,
+  ticketSchema,
+  updateTicketBodySchema,
+} from "@workspace/shared";
+import { Router } from "express";
+import type { AuthedRequest } from "../auth/middleware.js";
+import { requireAuth } from "../auth/middleware.js";
+import { paramString } from "../lib/params.js";
+import { getOrgMembership, type OrgMembership } from "../rbac/membership.js";
+
+type TicketRow = {
+  id: string;
+  projectId: string;
+  title: string;
+  body: string;
+  status: TicketStatus;
+  assigneeId: string | null;
+  createdById: string;
+  createdAt: Date;
+  updatedAt: Date;
+  closedAt: Date | null;
+  project: { orgId: string };
+  assignee: { email: string } | null;
+};
+
+type TicketAccess =
+  | { ok: true; ticket: TicketRow; membership: OrgMembership }
+  | { ok: false; error: string; status: number };
+
+export const ticketsRouter: Router = Router();
+
+ticketsRouter.use(requireAuth);
+
+function toTicketDto(t: {
+  id: string;
+  projectId: string;
+  title: string;
+  body: string;
+  status: TicketStatus;
+  assigneeId: string | null;
+  createdById: string;
+  createdAt: Date;
+  updatedAt: Date;
+  closedAt: Date | null;
+  assignee: { email: string } | null;
+}) {
+  return ticketSchema.parse({
+    id: t.id,
+    projectId: t.projectId,
+    title: t.title,
+    body: t.body,
+    status: t.status,
+    assigneeId: t.assigneeId,
+    assigneeEmail: t.assignee?.email ?? null,
+    createdById: t.createdById,
+    createdAt: t.createdAt.toISOString(),
+    updatedAt: t.updatedAt.toISOString(),
+    closedAt: t.closedAt?.toISOString() ?? null,
+  });
+}
+
+async function loadTicketAccess(req: AuthedRequest, ticketId: string): Promise<TicketAccess> {
+  const ticket = await prisma.ticket.findUnique({
+    where: { id: ticketId },
+    include: {
+      project: { select: { orgId: true } },
+      assignee: { select: { email: true } },
+    },
+  });
+  if (!ticket) return { ok: false, error: "Ticket not found", status: 404 };
+
+  const membership = await getOrgMembership(req.userId!, ticket.project.orgId);
+  if (!membership) {
+    return { ok: false, error: "Not a member of this organization", status: 403 };
+  }
+
+  return { ok: true, ticket, membership };
+}
+
+ticketsRouter.get("/:ticketId", async (req: AuthedRequest, res) => {
+  const ticketId = paramString(req.params.ticketId);
+  if (!ticketId) {
+    res.status(400).json({ error: "Missing ticketId" });
+    return;
+  }
+
+  const access = await loadTicketAccess(req, ticketId);
+  if (!access.ok) {
+    res.status(access.status).json({ error: access.error });
+    return;
+  }
+  if (!can(access.membership.role, "ticket:read")) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
+  res.json(
+    ticketDetailResponseSchema.parse({
+      role: access.membership.role,
+      ticket: toTicketDto(access.ticket),
+    }),
+  );
+});
+
+ticketsRouter.patch("/:ticketId", async (req: AuthedRequest, res) => {
+  const parsed = updateTicketBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid body" });
+    return;
+  }
+
+  const ticketId = paramString(req.params.ticketId);
+  if (!ticketId) {
+    res.status(400).json({ error: "Missing ticketId" });
+    return;
+  }
+
+  const access = await loadTicketAccess(req, ticketId);
+  if (!access.ok) {
+    res.status(access.status).json({ error: access.error });
+    return;
+  }
+  if (!can(access.membership.role, "ticket:update")) {
+    res.status(403).json({ error: "Viewers cannot edit tickets" });
+    return;
+  }
+
+  const status = parsed.data.status;
+  const closedAt =
+    status === TicketStatus.CLOSED
+      ? new Date()
+      : status !== undefined
+        ? null
+        : undefined;
+
+  const ticket = await prisma.ticket.update({
+    where: { id: ticketId },
+    data: {
+      ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+      ...(parsed.data.body !== undefined ? { body: parsed.data.body } : {}),
+      ...(parsed.data.assigneeId !== undefined ? { assigneeId: parsed.data.assigneeId } : {}),
+      ...(status !== undefined ? { status, closedAt } : {}),
+    },
+    include: { assignee: { select: { email: true } } },
+  });
+
+  res.json(
+    ticketDetailResponseSchema.parse({
+      role: access.membership.role,
+      ticket: toTicketDto(ticket),
+    }),
+  );
+});
+
+ticketsRouter.get("/:ticketId/comments", async (req: AuthedRequest, res) => {
+  const ticketId = paramString(req.params.ticketId);
+  if (!ticketId) {
+    res.status(400).json({ error: "Missing ticketId" });
+    return;
+  }
+
+  const access = await loadTicketAccess(req, ticketId);
+  if (!access.ok) {
+    res.status(access.status).json({ error: access.error });
+    return;
+  }
+  if (!can(access.membership.role, "ticket:read")) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
+  const rows = await prisma.comment.findMany({
+    where: { ticketId },
+    orderBy: { createdAt: "asc" },
+    include: { author: { select: { email: true } } },
+  });
+
+  res.json(
+    commentsResponseSchema.parse({
+      role: access.membership.role,
+      comments: rows.map((r) =>
+        commentSchema.parse({
+          id: r.id,
+          ticketId: r.ticketId,
+          authorId: r.authorId,
+          authorEmail: r.author.email,
+          body: r.body,
+          createdAt: r.createdAt.toISOString(),
+        }),
+      ),
+    }),
+  );
+});
+
+ticketsRouter.post("/:ticketId/comments", async (req: AuthedRequest, res) => {
+  const parsed = createCommentBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid body" });
+    return;
+  }
+
+  const ticketId = paramString(req.params.ticketId);
+  if (!ticketId) {
+    res.status(400).json({ error: "Missing ticketId" });
+    return;
+  }
+
+  const access = await loadTicketAccess(req, ticketId);
+  if (!access.ok) {
+    res.status(access.status).json({ error: access.error });
+    return;
+  }
+  if (!can(access.membership.role, "ticket:comment")) {
+    res.status(403).json({ error: "Viewers cannot comment" });
+    return;
+  }
+
+  const row = await prisma.comment.create({
+    data: {
+      ticketId,
+      authorId: req.userId!,
+      body: parsed.data.body,
+    },
+    include: { author: { select: { email: true } } },
+  });
+
+  res.status(201).json({
+    comment: commentSchema.parse({
+      id: row.id,
+      ticketId: row.ticketId,
+      authorId: row.authorId,
+      authorEmail: row.author.email,
+      body: row.body,
+      createdAt: row.createdAt.toISOString(),
+    }),
+  });
+});

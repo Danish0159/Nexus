@@ -4,6 +4,8 @@
  */
 import type {
   AuthResponse,
+  Comment,
+  CommentsResponse,
   MeResponse,
   OrgDetail,
   OrgMembersResponse,
@@ -11,6 +13,10 @@ import type {
   OrgRole,
   Project,
   OrgMember,
+  Ticket,
+  TicketDetailResponse,
+  TicketListResponse,
+  TicketStatus,
 } from "@workspace/shared";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -216,4 +222,62 @@ export function apiUpdateProject(
 
 export function apiDeleteProject(projectId: string): Promise<void> {
   return apiAuthFetch(`/api/v1/projects/${projectId}`, { method: "DELETE" });
+}
+
+export function apiListProjectTickets(
+  projectId: string,
+  opts?: { cursor?: string; limit?: number; badN1?: boolean; debug?: boolean },
+): Promise<TicketListResponse> {
+  const params = new URLSearchParams();
+  if (opts?.cursor) params.set("cursor", opts.cursor);
+  if (opts?.limit) params.set("limit", String(opts.limit));
+  if (opts?.badN1) params.set("badN1", "1");
+  if (opts?.debug) params.set("debug", "1");
+  const qs = params.toString();
+  return apiAuthFetch(
+    `/api/v1/projects/${projectId}/tickets${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export function apiCreateTicket(
+  projectId: string,
+  body: { title: string; body: string; assigneeId?: string },
+): Promise<{ ticket: Ticket; role: OrgRole }> {
+  return apiAuthFetch(`/api/v1/projects/${projectId}/tickets`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function apiGetTicket(ticketId: string): Promise<TicketDetailResponse> {
+  return apiAuthFetch(`/api/v1/tickets/${ticketId}`);
+}
+
+export function apiUpdateTicket(
+  ticketId: string,
+  body: {
+    title?: string;
+    body?: string;
+    status?: TicketStatus;
+    assigneeId?: string | null;
+  },
+): Promise<TicketDetailResponse> {
+  return apiAuthFetch(`/api/v1/tickets/${ticketId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export function apiGetTicketComments(ticketId: string): Promise<CommentsResponse> {
+  return apiAuthFetch(`/api/v1/tickets/${ticketId}/comments`);
+}
+
+export function apiCreateComment(
+  ticketId: string,
+  body: string,
+): Promise<{ comment: Comment }> {
+  return apiAuthFetch(`/api/v1/tickets/${ticketId}/comments`, {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
 }

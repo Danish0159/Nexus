@@ -6,6 +6,7 @@ import { healthCheckResponseSchema } from "@workspace/shared";
 import { authRouter } from "./auth/routes.js";
 import { orgsRouter } from "./orgs/routes.js";
 import { projectsRouter } from "./projects/routes.js";
+import { ticketsRouter } from "./tickets/routes.js";
 import { API_PORT } from "./config.js";
 import { runHealthChecks } from "./health.js";
 
@@ -30,6 +31,7 @@ app.get("/", (_req, res) => {
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/orgs", orgsRouter);
 app.use("/api/v1/projects", projectsRouter);
+app.use("/api/v1/tickets", ticketsRouter);
 
 app.get("/api/v1/health", async (_req, res) => {
   const payload = await runHealthChecks();
