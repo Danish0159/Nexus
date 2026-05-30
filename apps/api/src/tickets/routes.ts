@@ -12,6 +12,7 @@ import { Router } from "express";
 import type { AuthedRequest } from "../auth/middleware.js";
 import { requireAuth } from "../auth/middleware.js";
 import { paramString } from "../lib/params.js";
+import { enqueueNotify } from "../lib/queue.js";
 import { getOrgMembership, type OrgMembership } from "../rbac/membership.js";
 
 type TicketRow = {
@@ -83,6 +84,14 @@ async function loadTicketAccess(req: AuthedRequest, ticketId: string): Promise<T
   return { ok: true, ticket, membership };
 }
 
+async function actorEmail(userId: string): Promise<string> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true },
+  });
+  return user?.email ?? "unknown";
+}
+
 ticketsRouter.get("/:ticketId", async (req: AuthedRequest, res) => {
   const ticketId = paramString(req.params.ticketId);
   if (!ticketId) {
@@ -131,6 +140,7 @@ ticketsRouter.patch("/:ticketId", async (req: AuthedRequest, res) => {
     return;
   }
 
+  const previousAssigneeId = access.ticket.assigneeId;
   const status = parsed.data.status;
   const closedAt =
     status === TicketStatus.CLOSED
@@ -149,6 +159,20 @@ ticketsRouter.patch("/:ticketId", async (req: AuthedRequest, res) => {
     },
     include: { assignee: { select: { email: true } } },
   });
+
+  if (
+    parsed.data.assigneeId !== undefined &&
+    parsed.data.assigneeId !== null &&
+    parsed.data.assigneeId !== previousAssigneeId
+  ) {
+    enqueueNotify({
+      kind: "assign",
+      ticketId,
+      title: ticket.title,
+      actorEmail: await actorEmail(req.userId!),
+      assigneeEmail: ticket.assignee?.email ?? undefined,
+    });
+  }
 
   res.json(
     ticketDetailResponseSchema.parse({
@@ -228,6 +252,14 @@ ticketsRouter.post("/:ticketId/comments", async (req: AuthedRequest, res) => {
       body: parsed.data.body,
     },
     include: { author: { select: { email: true } } },
+  });
+
+  enqueueNotify({
+    kind: "comment",
+    ticketId,
+    title: access.ticket.title,
+    actorEmail: row.author.email,
+    assigneeEmail: access.ticket.assignee?.email ?? undefined,
   });
 
   res.status(201).json({

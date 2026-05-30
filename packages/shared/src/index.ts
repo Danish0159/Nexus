@@ -62,3 +62,9 @@ export {
   type TicketDetailResponse,
   type CommentsResponse,
 } from "./tickets.js";
+export {
+  WORKSPACE_QUEUE,
+  jobNames,
+  notifyJobDataSchema,
+  type NotifyJobData,
+} from "./queue.js";

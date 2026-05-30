@@ -221,7 +221,7 @@ Not Kubernetes on day one—understand **why** things break under load:
 | **packages/shared** | Zod health schema, `probe()`, `aggregateStatus()` | **One contract** for health JSON across API, worker logs, and the web page—avoids three different response shapes. |
 | **packages/db** | Prisma client + empty schema (datasource only) | Central DB access. `pingDatabase()` runs `SELECT 1`—works **before** tables exist in step 2. |
 | **apps/api** | Express on port **4000**, `GET /api/v1/health` | Real HTTP server you will attach auth and routes to. Probes Postgres + Redis; returns **200 / 503** for load balancers later. |
-| **apps/worker** | No HTTP yet—**stdout heartbeat** | Separate process from API (how workers scale independently). BullMQ comes in phase 8. |
+| **apps/worker** | BullMQ consumer + heartbeat | Separate process from API (how workers scale independently). Queue jobs in phase 7. |
 | **apps/web** | Next.js on **3000**, home page | Your **test harness**: server-fetches API health so you see “can the UI reach the API?” immediately. |
 | **.env.example** | Copy to `.env` | Single env file at repo root; api/worker load it via `dotenv` relative path. |
 
@@ -616,7 +616,7 @@ pnpm dev
 
 ### What you are *not* building yet (after phase 5)
 
-Redis cache/rate limits, BullMQ worker jobs, file uploads, WebSockets — phase 6+.
+Redis cache/rate limits — phase 6; BullMQ, uploads, WebSockets — later phases.
 
 ---
 
@@ -704,7 +704,144 @@ docker exec -it team-workspace-redis redis-cli KEYS 'rl:*'
 
 ### What you are *not* building yet (after phase 6)
 
-BullMQ jobs, file uploads, WebSockets, k6 — phase 7+.
+File uploads, WebSockets, k6 — phase 8+.
+
+---
+
+## Phase 7 — BullMQ + cron in worker ✅
+
+### What this phase is (plain English)
+
+Until now, **everything happened inside the API** when you clicked Save: save to Postgres, return JSON, done.
+
+Phase 7 adds: **“do this later” work** on a **second Node process** (`apps/worker`).
+
+| You do in the browser | API (fast) | Worker (slow / later) |
+|------------------------|------------|----------------------|
+| Post a comment | Saves comment in Postgres → **immediately** shows in UI | Picks up a **job** from Redis → `console.log` pretending to email someone |
+| (nothing — timer) | — | Every **60 seconds**, counts tickets by status and logs the totals |
+
+**You are not sending real email.** The worker only prints lines so you can *see* the split: API responds first, worker runs after.
+
+**Why Redis again?** Phase 6 used Redis for cache + rate limits. Phase 7 uses the **same Redis** as a **to-do list** (queue) between API and worker.
+
+---
+
+### The three processes you must have running
+
+```text
+pnpm docker:up    →  Postgres + Redis in Docker
+pnpm dev          →  web (3000) + api (4000) + worker (no browser port)
+```
+
+When `pnpm dev` works, you have **three app processes**. Phase 7 only cares about **api** + **worker** + **Redis**.
+
+If the worker can't reach Redis you get `ECONNREFUSED ... 6379` — run `pnpm docker:up` and restart `pnpm dev`.
+
+---
+
+### What “success” looks like (only two proofs)
+
+Open the terminal where **`pnpm dev`** is running. Filter mentally for lines that start with `@workspace/worker:dev:`.
+
+**Proof A — scheduled job (cron).** You do nothing; wait up to 60 seconds.
+
+```text
+@workspace/worker:dev: [worker] stats rollup (all orgs) tickets by status: { OPEN: 3, IN_PROGRESS: 2, CLOSED: 1 }
+```
+
+Numbers can differ if you created tickets. **If you see this line, cron + worker + DB work.**
+
+**Proof B — queue job (comment).** You post one comment (steps below).
+
+```text
+@workspace/worker:dev: [worker] notify (comment) ticket=seed-ticket-auth "Implement login and refresh rotation" by member@acme.test → member@acme.test
+```
+
+**If you see this line right after posting a comment, the API → Redis queue → worker path works.**
+
+Phase 7 is **done** when you have seen **both** A and B at least once.
+
+---
+
+### Test B step by step (comment → fake notification)
+
+**Before you start:** `pnpm docker:up` and `pnpm dev` are already running.
+
+| Step | What you do | What you should see |
+|------|-------------|---------------------|
+| 1 | Browser: http://localhost:3000/login | Login form |
+| 2 | Email `member@acme.test`, password `password123`, sign in | Dashboard |
+| 3 | Open this link directly: http://localhost:3000/tickets/seed-ticket-auth | Ticket page titled **Implement login and refresh rotation** |
+| 4 | Under the title, small text includes **assignee** `member@acme.test` | Confirms this ticket has someone to “notify” |
+| 5 | Scroll to **Comments**, type `hello queue`, click **Post comment** | Your comment appears in the list **right away** (API already finished) |
+| 6 | Look at the `pnpm dev` terminal (not the browser) | Within a second or two: a `notify (comment)` line like Proof B above |
+
+**If step 6 shows nothing:**
+
+- Confirm the comment actually saved (step 5). If the UI errored, the job was never queued.
+- Search the **api** lines in the same terminal for `[api] enqueue notify failed` (Redis was down).
+- Make sure you used the ticket in step 3, not **RBAC middleware** — that ticket has no assignee; you still get a `notify` line but **without** the `→ email` part.
+
+---
+
+### What Proof A means (you don't click anything)
+
+On worker startup it registers a **repeatable job** in BullMQ: “every 60s, count tickets grouped by status and log.”
+
+That mimics a nightly report cron, but sped up for learning (`STATS_CRON_EVERY_MS` in `.env`).
+
+---
+
+### What happens under the hood (one comment)
+
+```text
+Browser  →  API: POST /tickets/.../comments
+              1. INSERT comment in Postgres
+              2. queue.add("notify", { ticketId, title, emails... })  → Redis
+              3. Return 201 to browser  (does NOT wait for worker)
+
+Worker  →  constantly listens on Redis queue "workspace"
+              4. Sees "notify" job
+              5. console.log('[worker] notify (comment) ...')
+```
+
+The browser never talks to the worker. That's intentional.
+
+---
+
+### Optional: Proof C (assign) — skip unless you want curl practice
+
+The UI cannot change assignee yet. Assign uses the API only. **Not required** to finish phase 7.
+
+---
+
+### Where the code lives (when you want to read it)
+
+| File | Role |
+|------|------|
+| `apps/api/src/tickets/routes.ts` | After comment / assignee change → calls enqueue |
+| `apps/api/src/lib/queue.ts` | Pushes job into Redis (`enqueueNotify`) |
+| `apps/worker/src/queue.ts` | BullMQ worker + 60s scheduler |
+| `apps/worker/src/jobs.ts` | `console.log` for notify + DB count for stats |
+| `packages/shared/src/queue.ts` | Shared job names + payload shape |
+
+---
+
+### Common failures
+
+| Symptom | Likely cause |
+|---------|----------------|
+| `ECONNREFUSED ::1:6379` on worker | Redis container not running → `pnpm docker:up` |
+| Stats line never appears | Wait 60s; or set `STATS_CRON_EVERY_MS=10000` in `.env` and restart `pnpm dev` |
+| Comment works, no `notify` line | Worker crashed; or enqueue failed — check api log |
+| Only `health ok` lines | Normal heartbeat every 30s — keep waiting or trigger Proof B |
+
+---
+
+### What you are *not* building yet (after phase 7)
+
+Real email/Slack, dead-letter UI, idempotency keys, file uploads, WebSockets, k6 — phase 8+.
 
 ---
 
@@ -716,7 +853,7 @@ BullMQ jobs, file uploads, WebSockets, k6 — phase 7+.
 4. Org/project CRUD + RBAC in UI ✅  
 5. Tickets + comments + transactions + indexes + cursor pagination + N+1 ✅  
 6. Redis rate limit + cache ✅  
-7. BullMQ + cron in worker  
+7. BullMQ + cron in worker ✅  
 8. File uploads  
 9. WebSockets + OpenAPI + k6 + scaling notes  
 

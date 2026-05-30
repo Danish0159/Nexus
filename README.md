@@ -2,7 +2,7 @@
 
 Monorepo for learning backend concepts through a small team workspace app (orgs, projects, tickets).
 
-**Stack:** Next.js (web) · Express (api) · Worker · Postgres · Redis · Prisma · BullMQ (later)
+**Stack:** Next.js (web) · Express (api) · Worker · Postgres · Redis · Prisma · BullMQ
 
 ## Prerequisites
 
@@ -42,7 +42,7 @@ pnpm dev
 ```
 apps/web          Next.js UI (primary test surface)
 apps/api          Express REST (+ WebSockets later)
-apps/worker       Background jobs (+ BullMQ later)
+apps/worker       BullMQ consumer + scheduled stats
 packages/db       Prisma schema + client
 packages/shared   Zod schemas + shared types
 infra/            docker-compose.yml
