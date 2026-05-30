@@ -117,13 +117,13 @@ Cap requests per IP/user/route in a time window. Stricter on `POST /auth/login`.
 
 ---
 
-### File uploads
+### File uploads ✅ (phase 8)
 
 Browser **multipart** upload; API validates size/MIME; store file (disk v1, MinIO stretch); save metadata in Postgres.
 
 **Learn:** limits, streaming vs buffering, async processing in worker (thumbnails, virus scan stub).
 
-**In the app:** upload on `/tickets/[ticketId]`.
+**In the app:** upload on `/tickets/[ticketId]` — see **Phase 8** below for how to test.
 
 ---
 
@@ -704,7 +704,7 @@ docker exec -it team-workspace-redis redis-cli KEYS 'rl:*'
 
 ### What you are *not* building yet (after phase 6)
 
-File uploads, WebSockets, k6 — phase 8+.
+File uploads, WebSockets, k6 — phase 9+.
 
 ---
 
@@ -841,7 +841,133 @@ The UI cannot change assignee yet. Assign uses the API only. **Not required** to
 
 ### What you are *not* building yet (after phase 7)
 
-Real email/Slack, dead-letter UI, idempotency keys, file uploads, WebSockets, k6 — phase 8+.
+Real email/Slack, dead-letter UI, idempotency keys, WebSockets, k6 — phase 9+.
+
+---
+
+## Phase 8 — File uploads ✅
+
+### What this phase is (plain English)
+
+Tickets can have **files** (screenshots, PDFs, notes). The browser sends **multipart/form-data**; the API saves the bytes on **local disk** and stores **metadata** in Postgres (`attachments` table). A tiny **worker job** pretends to virus-scan the file after upload (same queue pattern as phase 7).
+
+**You are not using S3/MinIO yet** — just a gitignored `uploads/` folder at the repo root.
+
+---
+
+### The three processes (same as phase 7)
+
+```text
+pnpm docker:up    →  Postgres + Redis
+pnpm dev          →  web + api + worker
+```
+
+---
+
+### What “success” looks like (two proofs)
+
+**Proof A — UI upload + list.** Member uploads a small file on a ticket; it appears in the attachments list; **Download** saves/opens it.
+
+**Proof B — worker stub.** Right after upload, the `pnpm dev` terminal shows:
+
+```text
+@workspace/worker:dev: [worker] process attachment id=... ticket=... "yourfile.txt" (text/plain) — virus scan stub OK
+```
+
+Phase 8 is **done** when you have seen **both** at least once.
+
+---
+
+### Test step by step (UI)
+
+| Step | What you do | What you should see |
+|------|-------------|---------------------|
+| 1 | `pnpm dev` + login as `member@acme.test` / `password123` | Dashboard |
+| 2 | Open http://localhost:3000/tickets/seed-ticket-auth | Ticket **Implement login and refresh rotation** |
+| 3 | **Attachments** section | Seed file `auth-flow.png` listed (re-run `pnpm db:seed` if download says missing on disk) |
+| 4 | Click **auth-flow.png** | Browser downloads/opens the placeholder file |
+| 5 | Choose a small `.txt` or `.png` (&lt; 2 MB), click **Upload** | New row in the list immediately |
+| 6 | Watch `pnpm dev` terminal | `process attachment` line (Proof B) within a second or two |
+
+**Viewer check (RBAC):** log in as `viewer@acme.test` — same ticket shows attachments but **no upload form**.
+
+---
+
+### Allowed files (keep it boring on purpose)
+
+| Rule | Value |
+|------|--------|
+| Max size | 2 MB (`MAX_UPLOAD_BYTES` in `.env`) |
+| Types | PNG, JPEG, GIF, PDF, plain text |
+| Multipart field name | `file` |
+
+Wrong type or too large → `400` / `413` with `{ "error": "..." }`.
+
+---
+
+### What happens under the hood (one upload)
+
+```text
+Browser  →  API: POST /tickets/:id/attachments  (multipart)
+              1. multer writes file to uploads/{uuid}.ext
+              2. INSERT row in attachments (storage_key, mime, size, …)
+              3. queue.add("process-attachment", …)  → Redis
+              4. Return 201 + attachment JSON
+
+Worker  →  logs virus-scan stub for that attachment id
+```
+
+Download is a separate **GET** with your Bearer token (not a public URL).
+
+---
+
+### curl (optional)
+
+After login, save token and pick a ticket id:
+
+```powershell
+curl.exe -s -X POST "http://localhost:4000/api/v1/tickets/seed-ticket-auth/attachments" `
+  -H "Authorization: Bearer TOKEN" `
+  -F "file=@C:\path\to\note.txt"
+```
+
+List:
+
+```powershell
+curl.exe -s "http://localhost:4000/api/v1/tickets/seed-ticket-auth/attachments" `
+  -H "Authorization: Bearer TOKEN"
+```
+
+---
+
+### Where the code lives
+
+| File | Role |
+|------|------|
+| `apps/api/src/lib/uploads.ts` | multer disk storage + MIME allowlist |
+| `apps/api/src/tickets/routes.ts` | list / upload / download routes |
+| `apps/api/src/lib/queue.ts` | `enqueueProcessAttachment` |
+| `packages/shared/src/attachments.ts` | Zod shapes for API + web |
+| `apps/worker/src/jobs.ts` | `handleProcessAttachment` stub |
+| `apps/web/src/app/tickets/[ticketId]/page.tsx` | file input + list + download |
+
+---
+
+### Common failures
+
+| Symptom | Likely cause |
+|---------|----------------|
+| `File type not allowed` | MIME not in allowlist (e.g. `.zip`) |
+| `File too large` | Over 2 MB |
+| `File missing on disk` for seed file | Run `pnpm db:seed` (writes `uploads/seed/auth-flow.png`) |
+| Upload OK, no worker line | Worker down or Redis unreachable |
+| Viewer sees upload form | Should not — check you are on viewer account |
+
+---
+
+### What you are *not* building yet (after phase 8)
+
+WebSockets live feed, OpenAPI export, k6 load scripts, MinIO/S3, image thumbnails, real virus scanning — phase 9+.
 
 ---
 
@@ -854,7 +980,7 @@ Real email/Slack, dead-letter UI, idempotency keys, file uploads, WebSockets, k6
 5. Tickets + comments + transactions + indexes + cursor pagination + N+1 ✅  
 6. Redis rate limit + cache ✅  
 7. BullMQ + cron in worker ✅  
-8. File uploads  
+8. File uploads ✅  
 9. WebSockets + OpenAPI + k6 + scaling notes  
 
 ---

@@ -6,6 +6,7 @@ export const WORKSPACE_QUEUE = "workspace";
 export const jobNames = {
   notify: "notify",
   statsRollup: "stats-rollup",
+  processAttachment: "process-attachment",
 } as const;
 
 export const notifyJobDataSchema = z.object({
@@ -17,3 +18,12 @@ export const notifyJobDataSchema = z.object({
 });
 
 export type NotifyJobData = z.infer<typeof notifyJobDataSchema>;
+
+export const processAttachmentJobDataSchema = z.object({
+  attachmentId: z.string(),
+  ticketId: z.string(),
+  filename: z.string(),
+  mimeType: z.string(),
+});
+
+export type ProcessAttachmentJobData = z.infer<typeof processAttachmentJobDataSchema>;

@@ -1,18 +1,24 @@
 import { TicketStatus, prisma } from "@workspace/db";
 import {
+  attachmentSchema,
+  attachmentsResponseSchema,
   can,
   commentSchema,
   commentsResponseSchema,
+  createAttachmentResponseSchema,
   createCommentBodySchema,
   ticketDetailResponseSchema,
   ticketSchema,
   updateTicketBodySchema,
 } from "@workspace/shared";
 import { Router } from "express";
+import { createReadStream } from "node:fs";
+import { access as fileExists } from "node:fs/promises";
 import type { AuthedRequest } from "../auth/middleware.js";
 import { requireAuth } from "../auth/middleware.js";
 import { paramString } from "../lib/params.js";
-import { enqueueNotify } from "../lib/queue.js";
+import { enqueueNotify, enqueueProcessAttachment } from "../lib/queue.js";
+import { resolveUploadPath, toStorageKey, uploadMiddleware } from "../lib/uploads.js";
 import { getOrgMembership, type OrgMembership } from "../rbac/membership.js";
 
 type TicketRow = {
@@ -273,3 +279,166 @@ ticketsRouter.post("/:ticketId/comments", async (req: AuthedRequest, res) => {
     }),
   });
 });
+
+function toAttachmentDto(row: {
+  id: string;
+  ticketId: string;
+  uploadedById: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: Date;
+  uploadedBy: { email: string };
+}) {
+  return attachmentSchema.parse({
+    id: row.id,
+    ticketId: row.ticketId,
+    uploadedById: row.uploadedById,
+    uploadedByEmail: row.uploadedBy.email,
+    filename: row.filename,
+    mimeType: row.mimeType,
+    sizeBytes: row.sizeBytes,
+    createdAt: row.createdAt.toISOString(),
+  });
+}
+
+ticketsRouter.get("/:ticketId/attachments", async (req: AuthedRequest, res) => {
+  const ticketId = paramString(req.params.ticketId);
+  if (!ticketId) {
+    res.status(400).json({ error: "Missing ticketId" });
+    return;
+  }
+
+  const access = await loadTicketAccess(req, ticketId);
+  if (!access.ok) {
+    res.status(access.status).json({ error: access.error });
+    return;
+  }
+  if (!can(access.membership.role, "ticket:read")) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
+  const rows = await prisma.attachment.findMany({
+    where: { ticketId },
+    orderBy: { createdAt: "asc" },
+    include: { uploadedBy: { select: { email: true } } },
+  });
+
+  res.json(
+    attachmentsResponseSchema.parse({
+      role: access.membership.role,
+      attachments: rows.map(toAttachmentDto),
+    }),
+  );
+});
+
+ticketsRouter.post(
+  "/:ticketId/attachments",
+  (req, res, next) => {
+    uploadMiddleware.single("file")(req, res, (err: unknown) => {
+      if (err) {
+        const message =
+          err instanceof Error ? err.message : "Upload failed";
+        const status = message.includes("File too large") ? 413 : 400;
+        res.status(status).json({ error: message });
+        return;
+      }
+      next();
+    });
+  },
+  async (req: AuthedRequest, res) => {
+    const ticketId = paramString(req.params.ticketId);
+    if (!ticketId) {
+      res.status(400).json({ error: "Missing ticketId" });
+      return;
+    }
+
+    const file = req.file;
+    if (!file) {
+      res.status(400).json({ error: "Missing file field (multipart name: file)" });
+      return;
+    }
+
+    const access = await loadTicketAccess(req, ticketId);
+    if (!access.ok) {
+      res.status(access.status).json({ error: access.error });
+      return;
+    }
+    if (!can(access.membership.role, "ticket:comment")) {
+      res.status(403).json({ error: "Viewers cannot upload attachments" });
+      return;
+    }
+
+    const row = await prisma.attachment.create({
+      data: {
+        ticketId,
+        uploadedById: req.userId!,
+        filename: file.originalname,
+        mimeType: file.mimetype,
+        sizeBytes: file.size,
+        storageKey: toStorageKey(file.filename),
+      },
+      include: { uploadedBy: { select: { email: true } } },
+    });
+
+    enqueueProcessAttachment({
+      attachmentId: row.id,
+      ticketId,
+      filename: row.filename,
+      mimeType: row.mimeType,
+    });
+
+    res.status(201).json(
+      createAttachmentResponseSchema.parse({
+        attachment: toAttachmentDto(row),
+      }),
+    );
+  },
+);
+
+ticketsRouter.get(
+  "/:ticketId/attachments/:attachmentId/file",
+  async (req: AuthedRequest, res) => {
+    const ticketId = paramString(req.params.ticketId);
+    const attachmentId = paramString(req.params.attachmentId);
+    if (!ticketId || !attachmentId) {
+      res.status(400).json({ error: "Missing ticketId or attachmentId" });
+      return;
+    }
+
+    const access = await loadTicketAccess(req, ticketId);
+    if (!access.ok) {
+      res.status(access.status).json({ error: access.error });
+      return;
+    }
+    if (!can(access.membership.role, "ticket:read")) {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
+
+    const attachment = await prisma.attachment.findFirst({
+      where: { id: attachmentId, ticketId },
+    });
+    if (!attachment) {
+      res.status(404).json({ error: "Attachment not found" });
+      return;
+    }
+
+    let filePath: string;
+    try {
+      filePath = resolveUploadPath(attachment.storageKey);
+      await fileExists(filePath);
+    } catch {
+      res.status(404).json({ error: "File missing on disk" });
+      return;
+    }
+
+    res.setHeader("Content-Type", attachment.mimeType);
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename="${attachment.filename.replace(/"/g, "")}"`,
+    );
+    createReadStream(filePath).pipe(res);
+  },
+);

@@ -1,4 +1,4 @@
-import { jobNames, notifyJobDataSchema, WORKSPACE_QUEUE, type NotifyJobData } from "@workspace/shared";
+import { jobNames, notifyJobDataSchema, processAttachmentJobDataSchema, WORKSPACE_QUEUE, type NotifyJobData, type ProcessAttachmentJobData } from "@workspace/shared";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { REDIS_URL } from "../config.js";
@@ -33,5 +33,25 @@ export function enqueueNotify(data: NotifyJobData): void {
     })
     .catch((err: unknown) => {
       console.error("[api] enqueue notify failed", err);
+    });
+}
+
+/** After upload saved — worker runs a fake virus scan / metadata pass. */
+export function enqueueProcessAttachment(data: ProcessAttachmentJobData): void {
+  const parsed = processAttachmentJobDataSchema.safeParse(data);
+  if (!parsed.success) {
+    console.error("[api] invalid process-attachment payload", parsed.error.flatten());
+    return;
+  }
+
+  void getQueue()
+    .add(jobNames.processAttachment, parsed.data, {
+      attempts: 2,
+      backoff: { type: "fixed", delay: 2000 },
+      removeOnComplete: 100,
+      removeOnFail: 50,
+    })
+    .catch((err: unknown) => {
+      console.error("[api] enqueue process-attachment failed", err);
     });
 }

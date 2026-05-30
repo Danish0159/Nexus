@@ -2,10 +2,13 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import {
   apiCreateComment,
   apiCreateTicket,
+  apiDownloadAttachment,
   apiGetTicket,
+  apiGetTicketAttachments,
   apiGetTicketComments,
   apiListProjectTickets,
   apiUpdateTicket,
+  apiUploadAttachment,
 } from "./api-client";
 import { orgKeys } from "./org-queries";
 
@@ -13,6 +16,7 @@ export const ticketKeys = {
   all: ["tickets"] as const,
   detail: (ticketId: string) => [...ticketKeys.all, ticketId] as const,
   comments: (ticketId: string) => [...ticketKeys.all, ticketId, "comments"] as const,
+  attachments: (ticketId: string) => [...ticketKeys.all, ticketId, "attachments"] as const,
   projectList: (projectId: string) => ["projects", projectId, "tickets"] as const,
 };
 
@@ -73,5 +77,34 @@ export function useCreateCommentMutation(ticketId: string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ticketKeys.comments(ticketId) });
     },
+  });
+}
+
+export function useTicketAttachmentsQuery(ticketId: string) {
+  return useQuery({
+    queryKey: ticketKeys.attachments(ticketId),
+    queryFn: () => apiGetTicketAttachments(ticketId),
+  });
+}
+
+export function useUploadAttachmentMutation(ticketId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => apiUploadAttachment(ticketId, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ticketKeys.attachments(ticketId) });
+    },
+  });
+}
+
+export function useDownloadAttachment(ticketId: string) {
+  return useMutation({
+    mutationFn: ({
+      attachmentId,
+      filename,
+    }: {
+      attachmentId: string;
+      filename: string;
+    }) => apiDownloadAttachment(ticketId, attachmentId, filename),
   });
 }

@@ -1,4 +1,4 @@
-import { jobNames, notifyJobDataSchema } from "@workspace/shared";
+import { jobNames, notifyJobDataSchema, processAttachmentJobDataSchema } from "@workspace/shared";
 import { prisma } from "@workspace/db";
 import type { Job } from "bullmq";
 
@@ -19,6 +19,18 @@ export async function handleStatsRollup(): Promise<void> {
   console.log(`[worker] stats rollup (all orgs) tickets by status:`, byStatus);
 }
 
+export async function handleProcessAttachment(job: Job): Promise<void> {
+  const data = processAttachmentJobDataSchema.parse(job.data);
+  // Stub: real apps might virus-scan, generate thumbnails, push to S3, etc.
+  console.log(
+    `[worker] process attachment id=${data.attachmentId} ticket=${data.ticketId} "${data.filename}" (${data.mimeType}) — virus scan stub OK`,
+  );
+}
+
 export function isKnownJob(name: string): boolean {
-  return name === jobNames.notify || name === jobNames.statsRollup;
+  return (
+    name === jobNames.notify ||
+    name === jobNames.statsRollup ||
+    name === jobNames.processAttachment
+  );
 }

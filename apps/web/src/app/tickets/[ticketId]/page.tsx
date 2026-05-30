@@ -7,9 +7,12 @@ import { useEffect, useState } from "react";
 import { useMeQuery } from "../../../lib/auth-queries";
 import {
   useCreateCommentMutation,
+  useDownloadAttachment,
+  useTicketAttachmentsQuery,
   useTicketCommentsQuery,
   useTicketQuery,
   useUpdateTicketMutation,
+  useUploadAttachmentMutation,
 } from "../../../lib/ticket-queries";
 
 const STATUSES = ["OPEN", "IN_PROGRESS", "CLOSED"] as const;
@@ -20,10 +23,13 @@ export default function TicketPage() {
   const me = useMeQuery();
   const ticket = useTicketQuery(ticketId);
   const comments = useTicketCommentsQuery(ticketId);
+  const attachments = useTicketAttachmentsQuery(ticketId);
 
   const projectId = ticket.data?.ticket.projectId ?? "";
   const updateTicket = useUpdateTicketMutation(ticketId, projectId);
   const createComment = useCreateCommentMutation(ticketId);
+  const uploadAttachment = useUploadAttachmentMutation(ticketId);
+  const downloadAttachment = useDownloadAttachment(ticketId);
 
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -134,6 +140,76 @@ export default function TicketPage() {
       ) : (
         <p className="hint">Viewers can read this ticket but cannot edit.</p>
       )}
+
+      <div className="card">
+        <h2>Attachments</h2>
+        {attachments.isPending ? (
+          <p>Loading attachments…</p>
+        ) : attachments.isError ? (
+          <p className="status-error">Failed to load attachments</p>
+        ) : (
+          <ul className="links">
+            {attachments.data?.attachments.map((a) => (
+              <li key={a.id}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadAttachment.mutate({
+                      attachmentId: a.id,
+                      filename: a.filename,
+                    })
+                  }
+                >
+                  {a.filename}
+                </button>
+                {" "}
+                <span className="hint">
+                  ({Math.round(a.sizeBytes / 1024)} KB · {a.uploadedByEmail})
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {attachments.data?.attachments.length === 0 ? (
+          <p className="hint">No files yet.</p>
+        ) : null}
+
+        {canComment ? (
+          <form
+            className="form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const input = e.currentTarget.elements.namedItem(
+                "file",
+              ) as HTMLInputElement;
+              const file = input.files?.[0];
+              if (!file) return;
+              uploadAttachment.mutate(file, {
+                onSuccess: () => {
+                  input.value = "";
+                },
+              });
+            }}
+          >
+            <label>
+              Upload file (PNG, JPEG, GIF, PDF, TXT — max 2 MB)
+              <input type="file" name="file" accept=".png,.jpg,.jpeg,.gif,.pdf,.txt" required />
+            </label>
+            {uploadAttachment.error ? (
+              <p className="status-error">
+                {uploadAttachment.error instanceof Error
+                  ? uploadAttachment.error.message
+                  : "Upload failed"}
+              </p>
+            ) : null}
+            <button type="submit" disabled={uploadAttachment.isPending}>
+              {uploadAttachment.isPending ? "Uploading…" : "Upload"}
+            </button>
+          </form>
+        ) : (
+          <p className="hint">Viewers cannot upload files.</p>
+        )}
+      </div>
 
       <div className="card">
         <h2>Comments</h2>

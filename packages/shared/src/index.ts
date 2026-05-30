@@ -63,8 +63,17 @@ export {
   type CommentsResponse,
 } from "./tickets.js";
 export {
+  attachmentSchema,
+  attachmentsResponseSchema,
+  createAttachmentResponseSchema,
+  type Attachment,
+  type AttachmentsResponse,
+} from "./attachments.js";
+export {
   WORKSPACE_QUEUE,
   jobNames,
   notifyJobDataSchema,
+  processAttachmentJobDataSchema,
   type NotifyJobData,
+  type ProcessAttachmentJobData,
 } from "./queue.js";

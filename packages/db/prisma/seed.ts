@@ -1,7 +1,11 @@
 import { hash } from "bcrypt";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { OrgRole, PrismaClient, TicketStatus } from "#db/prisma";
 
 const prisma = new PrismaClient();
+const seedDir = dirname(fileURLToPath(import.meta.url));
 
 /** Shared dev password for all seed users (printed after seed). */
 const SEED_PASSWORD = "password123";
@@ -130,6 +134,10 @@ async function main() {
       body: "Policy helpers should live next to the RBAC middleware.",
     },
   });
+
+  const seedAttachmentPath = resolve(seedDir, "../../../uploads/seed/auth-flow.png");
+  await mkdir(dirname(seedAttachmentPath), { recursive: true });
+  await writeFile(seedAttachmentPath, "seed placeholder (not a real PNG)\n");
 
   await prisma.attachment.upsert({
     where: { id: "seed-attachment-auth-diagram" },

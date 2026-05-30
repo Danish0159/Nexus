@@ -3,6 +3,8 @@
  * Not Next.js Route Handlers — no duplicate backend; just fetch wrappers.
  */
 import type {
+  Attachment,
+  AttachmentsResponse,
   AuthResponse,
   Comment,
   CommentsResponse,
@@ -285,4 +287,76 @@ export function apiCreateComment(
     method: "POST",
     body: JSON.stringify({ body }),
   });
+}
+
+export function apiGetTicketAttachments(ticketId: string): Promise<AttachmentsResponse> {
+  return apiAuthFetch(`/api/v1/tickets/${ticketId}/attachments`);
+}
+
+export async function apiUploadAttachment(
+  ticketId: string,
+  file: File,
+): Promise<{ attachment: Attachment }> {
+  if (!getAccessToken()) {
+    const refreshed = await apiRefresh();
+    saveAuthSession(refreshed);
+  }
+
+  const form = new FormData();
+  form.append("file", file);
+
+  const headers = new Headers();
+  const token = getAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  let res = await fetch(`${API_URL}/api/v1/tickets/${ticketId}/attachments`, {
+    method: "POST",
+    headers,
+    body: form,
+    credentials: "include",
+  });
+
+  if (res.status === 401) {
+    const refreshed = await apiRefresh();
+    saveAuthSession(refreshed);
+    headers.set("Authorization", `Bearer ${getAccessToken()!}`);
+    res = await fetch(`${API_URL}/api/v1/tickets/${ticketId}/attachments`, {
+      method: "POST",
+      headers,
+      body: form,
+      credentials: "include",
+    });
+  }
+
+  if (!res.ok) throw new Error(await parseError(res));
+  return res.json() as Promise<{ attachment: Attachment }>;
+}
+
+export async function apiDownloadAttachment(
+  ticketId: string,
+  attachmentId: string,
+  filename: string,
+): Promise<void> {
+  if (!getAccessToken()) {
+    const refreshed = await apiRefresh();
+    saveAuthSession(refreshed);
+  }
+
+  const headers = new Headers();
+  const token = getAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const res = await fetch(
+    `${API_URL}/api/v1/tickets/${ticketId}/attachments/${attachmentId}/file`,
+    { headers, credentials: "include" },
+  );
+  if (!res.ok) throw new Error(await parseError(res));
+
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
 }

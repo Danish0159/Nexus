@@ -2,7 +2,7 @@ import { jobNames, WORKSPACE_QUEUE } from "@workspace/shared";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { REDIS_URL, STATS_CRON_EVERY_MS } from "./config.js";
-import { handleNotify, handleStatsRollup, isKnownJob } from "./jobs.js";
+import { handleNotify, handleProcessAttachment, handleStatsRollup, isKnownJob } from "./jobs.js";
 
 function connection(): Redis {
   return new Redis(REDIS_URL, { maxRetriesPerRequest: null });
@@ -26,6 +26,10 @@ export async function startQueueWorker(): Promise<{ worker: Worker; queue: Queue
       }
       if (job.name === jobNames.statsRollup) {
         await handleStatsRollup();
+        return;
+      }
+      if (job.name === jobNames.processAttachment) {
+        await handleProcessAttachment(job);
         return;
       }
       console.warn(`[worker] unknown job name: ${job.name}`);
