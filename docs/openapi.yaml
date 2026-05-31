@@ -1,0 +1,273 @@
+openapi: 3.0.3
+info:
+  title: Team Workspace API
+  version: 1.0.0
+  description: |
+    Learning-project REST API. Import into Bruno, Postman, or Insomnia.
+    WebSocket events are documented separately (see learning-map phase 9).
+
+servers:
+  - url: http://localhost:4000/api/v1
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+
+    LoginBody:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    AuthResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        user:
+          type: object
+          properties:
+            id: { type: string }
+            email: { type: string }
+            name: { type: string, nullable: true }
+
+    TicketListResponse:
+      type: object
+      properties:
+        tickets:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              title: { type: string }
+              status: { type: string, enum: [OPEN, IN_PROGRESS, CLOSED] }
+        nextCursor:
+          type: string
+          nullable: true
+
+paths:
+  /health:
+    get:
+      summary: Health check (Postgres + Redis)
+      responses:
+        "200":
+          description: ok or degraded
+        "503":
+          description: down
+
+  /auth/login:
+    post:
+      summary: Login — returns access token (refresh in httpOnly cookie)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginBody"
+            example:
+              email: member@acme.test
+              password: password123
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Rate limited
+
+  /auth/me:
+    get:
+      summary: Current user + org memberships
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Missing or invalid token
+
+  /projects/{projectId}/tickets:
+    get:
+      summary: Cursor-paginated ticket list (k6 target)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: seed-project-platform
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: badN1
+          in: query
+          description: Dev-only — simulates N+1 for latency comparison
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketListResponse"
+        "403":
+          description: Not a member
+
+  /tickets/{ticketId}:
+    get:
+      summary: Ticket detail
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: seed-ticket-auth
+      responses:
+        "200":
+          description: OK
+        "404":
+          description: Not found
+
+    patch:
+      summary: Update ticket (emits WebSocket activity)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                body: { type: string }
+                status: { type: string, enum: [OPEN, IN_PROGRESS, CLOSED] }
+      responses:
+        "200":
+          description: OK
+        "403":
+          description: Viewer cannot edit
+
+  /tickets/{ticketId}/comments:
+    get:
+      summary: List comments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+
+    post:
+      summary: Add comment (emits WebSocket activity + worker notify job)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body:
+                  type: string
+      responses:
+        "201":
+          description: Created
+        "403":
+          description: Viewer cannot comment
+
+  /tickets/{ticketId}/attachments:
+    get:
+      summary: List attachments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+
+    post:
+      summary: Upload file (multipart field name `file`, max 2 MB)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Created
+        "413":
+          description: File too large

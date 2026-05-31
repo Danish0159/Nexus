@@ -14,6 +14,7 @@ import {
   useUpdateTicketMutation,
   useUploadAttachmentMutation,
 } from "../../../lib/ticket-queries";
+import { useTicketSocket } from "../../../lib/use-ticket-socket";
 
 const STATUSES = ["OPEN", "IN_PROGRESS", "CLOSED"] as const;
 
@@ -30,6 +31,7 @@ export default function TicketPage() {
   const createComment = useCreateCommentMutation(ticketId);
   const uploadAttachment = useUploadAttachmentMutation(ticketId);
   const downloadAttachment = useDownloadAttachment(ticketId);
+  const { connected, events } = useTicketSocket(ticketId);
 
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -92,6 +94,29 @@ export default function TicketPage() {
         ) : null}
       </p>
       <p>{t.body}</p>
+
+      <div className="card">
+        <h2>
+          Live activity{" "}
+          <span className={connected ? "status-ok" : "hint"}>
+            {connected ? "● connected" : "○ offline"}
+          </span>
+        </h2>
+        {events.length === 0 ? (
+          <p className="hint">
+            Open this ticket in two browser windows — post a comment or save an edit in one;
+            the other should update here without refresh.
+          </p>
+        ) : (
+          <ul className="links">
+            {events.map((e, i) => (
+              <li key={`${e.at}-${i}`}>
+                <strong>{e.actorEmail}</strong> — {e.type}: {e.summary}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       {canEdit ? (
         <div className="card">

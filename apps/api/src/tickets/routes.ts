@@ -20,6 +20,7 @@ import { paramString } from "../lib/params.js";
 import { enqueueNotify, enqueueProcessAttachment } from "../lib/queue.js";
 import { resolveUploadPath, toStorageKey, uploadMiddleware } from "../lib/uploads.js";
 import { getOrgMembership, type OrgMembership } from "../rbac/membership.js";
+import { emitTicketActivity } from "../ws.js";
 
 type TicketRow = {
   id: string;
@@ -166,6 +167,8 @@ ticketsRouter.patch("/:ticketId", async (req: AuthedRequest, res) => {
     include: { assignee: { select: { email: true } } },
   });
 
+  const actor = await actorEmail(req.userId!);
+
   if (
     parsed.data.assigneeId !== undefined &&
     parsed.data.assigneeId !== null &&
@@ -175,8 +178,24 @@ ticketsRouter.patch("/:ticketId", async (req: AuthedRequest, res) => {
       kind: "assign",
       ticketId,
       title: ticket.title,
-      actorEmail: await actorEmail(req.userId!),
+      actorEmail: actor,
       assigneeEmail: ticket.assignee?.email ?? undefined,
+    });
+  }
+
+  const changes: string[] = [];
+  if (parsed.data.title !== undefined) changes.push("title");
+  if (parsed.data.body !== undefined) changes.push("body");
+  if (status !== undefined) changes.push(`status → ${status}`);
+  if (parsed.data.assigneeId !== undefined) changes.push("assignee");
+
+  if (changes.length > 0) {
+    emitTicketActivity(ticketId, {
+      type: "update",
+      ticketId,
+      at: new Date().toISOString(),
+      actorEmail: actor,
+      summary: `Updated ${changes.join(", ")}`,
     });
   }
 
@@ -266,6 +285,14 @@ ticketsRouter.post("/:ticketId/comments", async (req: AuthedRequest, res) => {
     title: access.ticket.title,
     actorEmail: row.author.email,
     assigneeEmail: access.ticket.assignee?.email ?? undefined,
+  });
+
+  emitTicketActivity(ticketId, {
+    type: "comment",
+    ticketId,
+    at: row.createdAt.toISOString(),
+    actorEmail: row.author.email,
+    summary: row.body.length > 80 ? `${row.body.slice(0, 80)}…` : row.body,
   });
 
   res.status(201).json({

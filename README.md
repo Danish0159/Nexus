@@ -41,12 +41,13 @@ pnpm dev
 
 ```
 apps/web          Next.js UI (primary test surface)
-apps/api          Express REST (+ WebSockets later)
+apps/api          Express REST + Socket.io WebSocket feed
 apps/worker       BullMQ consumer + scheduled stats
 packages/db       Prisma schema + client
 packages/shared   Zod schemas + shared types
 infra/            docker-compose.yml
-docs/             learning-map.md — what you're learning per phase
+scripts/k6/         load test (phase 9)
+docs/             learning-map.md, openapi.yaml
 ```
 
 ## Scripts

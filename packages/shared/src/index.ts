@@ -77,3 +77,9 @@ export {
   type NotifyJobData,
   type ProcessAttachmentJobData,
 } from "./queue.js";
+export {
+  ticketActivityTypeSchema,
+  ticketActivityEventSchema,
+  type TicketActivityType,
+  type TicketActivityEvent,
+} from "./activity.js";

@@ -704,7 +704,7 @@ docker exec -it team-workspace-redis redis-cli KEYS 'rl:*'
 
 ### What you are *not* building yet (after phase 6)
 
-File uploads, WebSockets, k6 — phase 9+.
+File uploads — phase 8; WebSockets + k6 — phase 9.
 
 ---
 
@@ -841,7 +841,7 @@ The UI cannot change assignee yet. Assign uses the API only. **Not required** to
 
 ### What you are *not* building yet (after phase 7)
 
-Real email/Slack, dead-letter UI, idempotency keys, WebSockets, k6 — phase 9+.
+Real email/Slack, dead-letter UI, idempotency keys — optional stretch; WebSockets + k6 are phase 9.
 
 ---
 
@@ -967,7 +967,167 @@ curl.exe -s "http://localhost:4000/api/v1/tickets/seed-ticket-auth/attachments" 
 
 ### What you are *not* building yet (after phase 8)
 
-WebSockets live feed, OpenAPI export, k6 load scripts, MinIO/S3, image thumbnails, real virus scanning — phase 9+.
+MinIO/S3, image thumbnails, real virus scanning — optional stretch goals beyond phase 9.
+
+---
+
+## Phase 9 — WebSockets + OpenAPI + k6 + scaling notes ✅
+
+### What this phase is (plain English)
+
+The **last learning slice**: push ticket activity to the browser over **WebSockets** (no polling), keep a hand-written **OpenAPI** file for Bruno/Postman, run a tiny **k6** script against the ticket list, and read short **scaling notes** so you know what breaks first under load.
+
+**You are not building** multi-region, Kubernetes, sticky-session load balancers, or auto-generated OpenAPI from code.
+
+---
+
+### The three processes (unchanged)
+
+```text
+pnpm docker:up    →  Postgres + Redis
+pnpm dev          →  web + api + worker
+```
+
+On API startup you should also see: `[api] WebSocket ready at /socket.io`
+
+---
+
+### What “success” looks like (three proofs)
+
+**Proof A — WebSocket live feed.** Open http://localhost:3000/tickets/seed-ticket-auth in **two** browser windows (same user or different — both must be org members). In window A, post a comment or save an edit. Window B shows **● connected** and a new line under **Live activity** without refresh. Comments list in B also updates.
+
+**Proof B — OpenAPI import.** Open `docs/openapi.yaml` in Bruno or Postman. Run `POST /auth/login` with seed creds → copy `accessToken` → call `GET /projects/seed-project-platform/tickets` with Bearer auth → 200.
+
+**Proof C — k6 smoke load.** With `pnpm dev` running:
+
+```powershell
+k6 run scripts/k6/ticket-list.js
+```
+
+You get a summary with **http_req_duration p(95)** under the 500 ms threshold (10 VUs, 30 s). Watch the API terminal — each request logs e.g. `[api] GET /api/v1/projects/.../tickets 200 12.3ms`.
+
+Phase 9 is **done** when you have seen **A + B + C** at least once.
+
+---
+
+### Test step by step (WebSocket — Proof A)
+
+| Step | What you do | What you should see |
+|------|-------------|---------------------|
+| 1 | `pnpm dev`, login as `member@acme.test` / `password123` | Dashboard |
+| 2 | Open ticket in **Chrome normal** + **Chrome incognito** (or two browsers) | Both on same ticket URL |
+| 3 | Check **Live activity** on both | **● connected** on each |
+| 4 | In window A: post comment `hello from A` | A shows comment in list |
+| 5 | Look at window B (don't refresh) | New activity line + comment appears |
+| 6 | In A: change status, click **Save** | B shows `update: Updated status → …` |
+
+**Viewer check:** viewer can connect and see activity but cannot post (same as before).
+
+---
+
+### Test step by step (OpenAPI — Proof B)
+
+| Step | What you do | What you should see |
+|------|-------------|---------------------|
+| 1 | Import `docs/openapi.yaml` | Collection with `/auth/login`, tickets, etc. |
+| 2 | `POST /auth/login` body `{ "email": "member@acme.test", "password": "password123" }` | `accessToken` in JSON |
+| 3 | Set collection auth → Bearer → paste token | — |
+| 4 | `GET /projects/seed-project-platform/tickets?limit=10` | 200, `tickets` array (4 seed rows) |
+| 5 | `GET /projects/seed-project-platform/tickets` **without** token | 401 |
+
+Try an edge case the UI hides: `PATCH /tickets/seed-ticket-auth` with viewer token → 403.
+
+---
+
+### Test step by step (k6 — Proof C)
+
+**Install k6 once:** https://k6.io/docs/get-started/installation/ (Windows: `choco install k6` or MSI from releases).
+
+```powershell
+# API + DB + Redis must be up
+pnpm dev
+
+# In another terminal, from repo root:
+k6 run scripts/k6/ticket-list.js
+```
+
+Optional — compare N+1 latency (phase 5 lesson):
+
+```powershell
+# Add badN1=1 to the script URL manually, or hit once with curl and watch [api] timing log:
+curl.exe -s "http://localhost:4000/api/v1/projects/seed-project-platform/tickets?limit=10&badN1=1" -H "Authorization: Bearer TOKEN"
+```
+
+Expect higher ms in the API log vs the normal list.
+
+---
+
+### What happens under the hood (WebSocket)
+
+```text
+Browser  →  Socket.io connect with auth: { token: accessJWT }
+              emit join-ticket { ticketId }
+              API verifies JWT + org membership → joins room ticket:{id}
+
+Browser  →  REST POST /tickets/:id/comments
+              1. INSERT comment (Postgres)
+              2. enqueue notify job (worker — phase 7)
+              3. emit ticket:activity to room  ← phase 9
+              4. Return 201
+
+Other browser in same room  →  receives ticket:activity → updates UI
+```
+
+Emit happens **after** DB commit (same handler, before HTTP response).
+
+---
+
+### Scaling notes (read, don't build)
+
+| Bottleneck | Symptom | What you'd do in production |
+|------------|---------|------------------------------|
+| **Postgres connections** | API slow, `too many clients` | Pool size limits, PgBouncer, read replicas for lists |
+| **Missing index / N+1** | p95 spikes on list routes | Indexes on query paths; fix includes (phase 5) |
+| **Redis single thread** | Rate limit / cache latency | Separate Redis for cache vs queues; scale vertically first |
+| **Worker backlog** | Jobs lag minutes behind | More worker processes, concurrency tuning |
+| **WebSocket fan-out** | CPU on API when many tabs open | Sticky sessions or Redis adapter for Socket.io across API instances |
+| **Stateless REST vs sticky WS** | Load balancer breaks sockets | Session affinity on `/socket.io` or dedicated realtime service |
+
+This repo stays **one API process** — the table is for interviews and day-two ops thinking.
+
+---
+
+### Where the code lives
+
+| File | Role |
+|------|------|
+| `apps/api/src/ws.ts` | Socket.io auth, `join-ticket`, `emitTicketActivity` |
+| `apps/api/src/index.ts` | HTTP server + attach WebSocket |
+| `apps/api/src/lib/request-timing.ts` | `[api] METHOD path status Xms` logs |
+| `apps/api/src/tickets/routes.ts` | Emit on comment + patch |
+| `packages/shared/src/activity.ts` | Shared event shape |
+| `apps/web/src/lib/use-ticket-socket.ts` | Client hook |
+| `apps/web/src/app/tickets/[ticketId]/page.tsx` | Live activity UI |
+| `docs/openapi.yaml` | Import into Bruno/Postman |
+| `scripts/k6/ticket-list.js` | Load script |
+
+---
+
+### Common failures
+
+| Symptom | Likely cause |
+|---------|----------------|
+| **○ offline** on ticket page | Not logged in; expired token — re-login |
+| Connected but no events in other tab | Different ticket URL; or viewer on ticket user can't read |
+| k6 login fails | API down; wrong seed password; rate limit — wait 1 min |
+| k6 `command not found` | Install k6 (not an npm package in this repo) |
+| OpenAPI import empty paths | Point tool at `docs/openapi.yaml` in repo root |
+
+---
+
+### What you are *not* building (project complete)
+
+Multi-region, Kubernetes, MinIO/S3, real virus scan, production email, full observability stack, auto-generated OpenAPI — see **What medium depth explicitly skips** below.
 
 ---
 
@@ -981,7 +1141,7 @@ WebSockets live feed, OpenAPI export, k6 load scripts, MinIO/S3, image thumbnail
 6. Redis rate limit + cache ✅  
 7. BullMQ + cron in worker ✅  
 8. File uploads ✅  
-9. WebSockets + OpenAPI + k6 + scaling notes  
+9. WebSockets + OpenAPI + k6 + scaling notes ✅  
 
 ---
 
