@@ -30,8 +30,8 @@ export default async function HomePage() {
     <main>
       <h1>Team Workspace</h1>
       <p>
-        Phases 1–2 done (infra + DB). Phase 3 adds auth — try{" "}
-        <a href="/login">/login</a> with seed users.
+        Organizations, projects, and tickets. Sign in at{" "}
+        <a href="/login">/login</a> with a seed user, or create an account.
       </p>
 
       <div className="card">
@@ -46,7 +46,7 @@ export default async function HomePage() {
               {API_URL}/api/v1/health
             </a>
           </li>
-          <li>Worker: logs heartbeat in the terminal (no HTTP port yet)</li>
+          <li>Worker: heartbeat and queue logs in the terminal</li>
         </ul>
       </div>
 
@@ -73,7 +73,7 @@ export default async function HomePage() {
       </div>
 
       <div className="card">
-        <h2>Auth (phase 3)</h2>
+        <h2>Sign in</h2>
         <ul className="links">
           <li>
             <a href="/login">/login</a> — seed: <code>member@acme.test</code> /{" "}

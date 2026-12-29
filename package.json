@@ -1,5 +1,5 @@
 {
-  "name": "backend-learning",
+  "name": "team-workspace",
   "private": true,
   "scripts": {
     "predev": "pnpm db:generate && pnpm --filter @workspace/shared --filter @workspace/db build",

@@ -311,7 +311,7 @@ pnpm db:seed                         # 4 — insert demo data
 pnpm db:studio                       # 5 — verify in browser (optional)
 ```
 
-**You're done when:** seed prints four emails + `password123`, and Studio shows org `acme-learning`, 4 users, 4 tickets.
+**You're done when:** seed prints four emails + `password123`, and Studio shows org `acme`, 4 users, 4 tickets.
 
 **Demo logins** (password `password123` for all): `owner@acme.test`, `admin@acme.test`, `member@acme.test`, `viewer@acme.test`.
 
@@ -443,7 +443,7 @@ pnpm dev
 
 | Check | How | Success |
 |-------|-----|---------|
-| **Enter org** | Login → dashboard → click **Acme Learning** | Org page shows slug `acme-learning`, your role, seed project **Platform** |
+| **Enter org** | Login → dashboard → click **Acme** | Org page shows slug `acme`, your role, seed project **Platform** |
 | **Viewer locked** | Login `viewer@acme.test` / `password123` | No “Rename org”, no “Create project”; open Platform → read-only hint |
 | **Member creates** | Login `member@acme.test` | Create project “Mobile” → appears in list → open it → can edit, no delete |
 | **Admin deletes** | Login `admin@acme.test` | Delete a test project you created; rename org (optional) |
@@ -674,7 +674,7 @@ pnpm dev
 
 Expect attempts 1–5 → `401`; attempt 6 → `429`.
 
-**curl — cache (get org id from dashboard or Studio `organizations` where slug = `acme-learning`):**
+**curl — cache (get org id from dashboard or Studio `organizations` where slug = `acme`):**
 
 ```powershell
 # After login, copy TOKEN and ORG_ID

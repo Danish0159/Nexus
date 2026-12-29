@@ -7,5 +7,15 @@ dist
 .env.local
 *.log
 .DS_Store
+Thumbs.db
 coverage
 uploads
+
+# Local notes and editor state (not part of the public repo)
+docs/learning-map.md
+.cursor/
+.vscode/
+.idea/
+
+# Local session dumps
+cookies.txt

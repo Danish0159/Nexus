@@ -1,6 +1,6 @@
-# Team Workspace — Backend Learning Project
+# Team Workspace
 
-Monorepo for learning backend concepts through a small team workspace app (orgs, projects, tickets).
+Monorepo for a team workspace: organizations, projects, tickets, comments, and file attachments.
 
 **Stack:** Next.js (web) · Express (api) · Worker · Postgres · Redis · Prisma · BullMQ
 
@@ -10,7 +10,7 @@ Monorepo for learning backend concepts through a small team workspace app (orgs,
 - [pnpm](https://pnpm.io/) 9+
 - Docker Desktop (for Postgres + Redis)
 
-## Quick start (phase 1)
+## Quick start
 
 ```bash
 # 1. Install dependencies
@@ -40,14 +40,14 @@ pnpm dev
 ## Repo layout
 
 ```
-apps/web          Next.js UI (primary test surface)
+apps/web          Next.js UI
 apps/api          Express REST + Socket.io WebSocket feed
 apps/worker       BullMQ consumer + scheduled stats
 packages/db       Prisma schema + client
 packages/shared   Zod schemas + shared types
 infra/            docker-compose.yml
-scripts/k6/         load test (phase 9)
-docs/             learning-map.md, openapi.yaml
+scripts/k6/       load test for the ticket list
+docs/             openapi.yaml
 ```
 
 ## Scripts
@@ -58,7 +58,7 @@ docs/             learning-map.md, openapi.yaml
 | `pnpm docker:up` | Start Postgres + Redis |
 | `pnpm docker:down` | Stop containers |
 | `pnpm db:generate` | `prisma generate` in packages/db |
-| `pnpm db:push` | Push schema when models exist (step 2) |
+| `pnpm db:push` | Push the Prisma schema to the database |
 
 ## Health checks
 
@@ -67,4 +67,4 @@ docs/             learning-map.md, openapi.yaml
 - **Docker** — `healthcheck` on postgres and redis services in Compose.
 - **Web** — home page fetches API health server-side so you can see connectivity in the browser.
 
-See [docs/learning-map.md](./docs/learning-map.md) for phase-by-phase learning notes.
+API contract: [docs/openapi.yaml](./docs/openapi.yaml). Import it into Bruno, Postman, or Insomnia. Ticket create, update, and comment routes also emit Socket.io `ticket:activity` events on the project room after the database commit.

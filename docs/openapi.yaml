@@ -3,8 +3,9 @@ info:
   title: Team Workspace API
   version: 1.0.0
   description: |
-    Learning-project REST API. Import into Bruno, Postman, or Insomnia.
-    WebSocket events are documented separately (see learning-map phase 9).
+    Team Workspace REST API. Import into Bruno, Postman, or Insomnia.
+    Ticket create, update, and comment routes also emit Socket.io
+    `ticket:activity` events on the project room after the database commit.
 
 servers:
   - url: http://localhost:4000/api/v1

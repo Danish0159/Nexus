@@ -11,8 +11,8 @@ const seedDir = dirname(fileURLToPath(import.meta.url));
 const SEED_PASSWORD = "password123";
 
 const ORG = {
-  slug: "acme-learning",
-  name: "Acme Learning",
+  slug: "acme",
+  name: "Acme",
 } as const;
 
 const ROLE_USERS = [
@@ -58,12 +58,12 @@ async function main() {
       id: "seed-project-platform",
       orgId: org.id,
       name: "Platform",
-      description: "Core workspace features for the learning app",
+      description: "Core workspace features for the platform",
       version: 1,
     },
     update: {
       name: "Platform",
-      description: "Core workspace features for the learning app",
+      description: "Core workspace features for the platform",
     },
   });
 

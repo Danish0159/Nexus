@@ -5,7 +5,7 @@ import type { Request } from "express";
 import multer from "multer";
 import { MAX_UPLOAD_BYTES, UPLOAD_DIR } from "../config.js";
 
-/** Small allowlist — learning project, not a CDN. */
+/** Image, PDF, and plain-text uploads only. */
 export const ALLOWED_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",

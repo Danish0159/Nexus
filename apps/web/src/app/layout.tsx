@@ -3,8 +3,8 @@ import { Providers } from "./providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Team Workspace — Learning Lab",
-  description: "Backend mastery learning project",
+  title: "Team Workspace",
+  description: "Organizations, projects, and tickets for a team.",
 };
 
 export default function RootLayout({

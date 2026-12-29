@@ -31,7 +31,7 @@ export function rateLimit(opts: { windowSec: number; max: number; keyPrefix: str
   };
 }
 
-/** Stricter cap on login — easy to hit in the UI for learning. */
+/** Stricter cap on login attempts. */
 export const loginRateLimit = rateLimit({
   keyPrefix: "rl:auth:login",
   windowSec: 60,
